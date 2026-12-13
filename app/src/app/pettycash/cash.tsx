@@ -1,12 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { Button, Card, Chips, Empty, ErrorBox, Field, Loading, Muted, Row, Section } from '../../components/ui';
 import { Screen } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { date, money, parseNumber, parseUserDate, todayIso, toUserDate } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { addTransfer, addWithdrawal, deleteWithdrawal, listPeople, listWithdrawals } from '../../lib/pettyCash';
+import { addPayee, addTransfer, addWithdrawal, deleteWithdrawal, listPayees, listPeople, listWithdrawals } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
@@ -24,9 +24,13 @@ export default function CashScreen() {
   const [ref, setRef] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [adding, setAdding] = useState(false);
   const { data, error, reload } = useQuery(async () => {
-    const [people, withdrawals] = await Promise.all([listPeople(), listWithdrawals()]);
-    return { people: people.filter((p) => p.id !== me && !['director', 'ceo'].includes(p.role ?? '')), withdrawals };
+    const [people, payees, withdrawals] = await Promise.all([listPeople(), listPayees(), listWithdrawals()]);
+    const staff = people.filter((p) => p.id !== me && !['director', 'ceo'].includes(p.role ?? ''))
+      .sort((a, b) => Number(b.petty_cash || b.role === 'petty_cash') - Number(a.petty_cash || a.role === 'petty_cash'));
+    return { people: [...staff.map((p) => ({ id: p.id, name: p.name })), ...payees.map((p) => ({ id: p.id, name: `${p.name} (no login)` }))], withdrawals };
   }, [me]);
 
   if (!perms.pcOwner) return <Empty text="Only the Director or CEO can record cash given or withdrawn." />;
@@ -54,10 +58,28 @@ export default function CashScreen() {
         value={kind} onChange={setKind} />
       <Card>
         {kind !== 'withdraw' && (
-          !data ? <Loading /> : data.people.length === 0 ? <Muted>No staff yet. Add them in More → Users & roles (role "Petty cash only", or switch on "Handles petty cash").</Muted> : (
+          !data ? <Loading /> : (
             <>
               <Muted>{kind === 'given' ? 'Give to' : 'Returned by'}</Muted>
-              <Chips options={[...data.people].sort((a, b) => Number(b.petty_cash || b.role === 'petty_cash') - Number(a.petty_cash || a.role === 'petty_cash')).map((p) => ({ value: p.id, label: p.name }))} value={who} onChange={setWho} />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {data.people.map((p) => (
+                  <Text key={p.id} onPress={() => setWho(p.id)}
+                    style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, overflow: 'hidden', fontSize: 14,
+                      borderColor: who === p.id ? colors.primary : colors.border, backgroundColor: who === p.id ? colors.primary : colors.surface,
+                      color: who === p.id ? '#fff' : colors.text }}>{p.name}</Text>
+                ))}
+                {!adding && <Text onPress={() => setAdding(true)} style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: colors.primary, fontWeight: '600' }}>+ Add a name</Text>}
+              </View>
+              {adding && (
+                <>
+                  <Field label="Name (person without a login)" value={newName} onChangeText={setNewName} placeholder="e.g. Bhagoji Patil" hint="You will enter this person's expenses yourself." />
+                  <Button title="Add name" kind="secondary" onPress={async () => {
+                    if (!newName.trim()) return notify('Enter the name');
+                    try { const id = await addPayee(newName.trim()); setWho(id); setNewName(''); setAdding(false); reload(); }
+                    catch (e: any) { notify('Could not add', e.message); }
+                  }} />
+                </>
+              )}
             </>
           )
         )}

@@ -5,7 +5,7 @@ import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Row, Screen, Sect
 import { EntryCard } from '../../components/PcEntryCard';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
-import { getSettings, listBalances, listEntries, type PcBalance, type PcEntry } from '../../lib/pettyCash';
+import { getSettings, listBalances, listEntries, listTransfers, listWithdrawals, type PcBalance, type PcEntry, type PcTransfer, type PcWithdrawal } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors, space } from '../../theme';
 
@@ -16,13 +16,15 @@ export default function PettyCash() {
   const me = session?.user.id ?? '';
   const [tab, setTab] = useState<View_>(perms.pcOwner ? 'approve' : 'mine');
   const { data, error, loading, reload } = useQuery(async () => {
-    const [balances, settings, mine, pending, recent] = await Promise.all([
+    const [balances, settings, mine, pending, recent, transfers, withdrawals] = await Promise.all([
       listBalances(), getSettings(),
-      listEntries({ holder: me, limit: 100 }),
+      listEntries({ holder: me, limit: 200 }),
       perms.pcSeeAll ? listEntries({ status: 'pending' }) : Promise.resolve([] as PcEntry[]),
-      perms.pcBooks ? listEntries({ limit: 150 }) : Promise.resolve([] as PcEntry[]),
+      perms.pcSeeAll ? listEntries({ limit: 150 }) : Promise.resolve([] as PcEntry[]),
+      perms.pcOwner ? listTransfers() : Promise.resolve([] as PcTransfer[]),
+      perms.pcOwner ? listWithdrawals() : Promise.resolve([] as PcWithdrawal[]),
     ]);
-    return { balances, settings, mine, pending, recent };
+    return { balances, settings, mine, pending, recent, transfers, withdrawals };
   }, [role, me]);
 
   if (!perms.pettyCash) return <Empty text="You don't have petty cash access. Ask the Director." />;
@@ -35,16 +37,16 @@ export default function PettyCash() {
 
   const tabs: { value: View_; label: string }[] = [
     ...(perms.pcSeeAll ? [{ value: 'approve' as const, label: `To approve (${data.pending.length})` }] : []),
-    ...(perms.pcBooks ? [{ value: 'people' as const, label: 'Balances' }] : []),
+    ...(perms.pcSeeAll ? [{ value: 'people' as const, label: 'Balances' }] : []),
     { value: 'mine', label: 'My entries' },
-    ...(perms.pcBooks ? [{ value: 'all' as const, label: 'All entries' }] : []),
+    ...(perms.pcSeeAll ? [{ value: 'all' as const, label: 'All entries' }] : []),
   ];
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
       {error && <ErrorBox message={error} />}
 
-      {perms.pcBooks ? (
+      {perms.pcSeeAll ? (
         <Card style={low ? { backgroundColor: colors.badBg, borderColor: colors.bad } : undefined}>
           {myBal ? (
             <>
@@ -58,7 +60,7 @@ export default function PettyCash() {
           {low && <Text style={{ color: colors.bad, fontWeight: '600' }}>Low cash: total is below {money(data.settings.low_cash_limit)}. Time to withdraw again.</Text>}
           {myBal?.pending ? <Muted>{money(myBal.pending)} of your expenses waiting for approval</Muted> : null}
         </Card>
-      ) : (
+      ) : !myBal && perms.pcBooks ? null : (
         <Card>
           <Muted>Cash with you</Muted>
           <Text style={{ fontSize: 28, fontWeight: '700', color: (myBal?.balance ?? 0) < 0 ? colors.bad : colors.text }}>{money(myBal?.balance ?? 0)}</Text>
@@ -85,22 +87,24 @@ export default function PettyCash() {
         </Section>
       )}
 
-      {tab === 'people' && perms.pcBooks && (
+      {tab === 'people' && perms.pcSeeAll && (
         <Section title="Cash with each person">
           {data.balances.map((b) => <BalanceCard key={b.holder_id} b={b} />)}
           <Muted>Only approved expenses reduce a balance. Tap a person to see their cash and expenses.</Muted>
         </Section>
       )}
 
-      {tab === 'mine' && (
+      {tab === 'mine' && perms.pcOwner && <OwnerLedger d={data} me={me} />}
+
+      {tab === 'mine' && !perms.pcOwner && (
         <Section title="My entries">
           {data.mine.length === 0 ? <Empty text="No expenses yet. Tap Add expense." /> :
             data.mine.map((e) => <EntryCard key={e.id} e={e} />)}
         </Section>
       )}
 
-      {tab === 'all' && perms.pcBooks && (
-        <Section title={perms.pcSeeAll ? 'Latest entries' : 'Latest approved entries'}>
+      {tab === 'all' && perms.pcSeeAll && (
+        <Section title="Latest entries">
           {data.recent.length === 0 ? <Empty text="No entries yet." /> :
             data.recent.map((e) => <EntryCard key={e.id} e={e} showName />)}
         </Section>
@@ -125,5 +129,38 @@ function BalanceCard({ b }: { b: PcBalance }) {
       </Muted>
       {b.last_entry && <Muted>Last expense {date(b.last_entry)}</Muted>}
     </Card>
+  );
+}
+
+/** Director/CEO: own cash as one list: withdrawals in, cash given out / returned, own expenses, with the balance after each. */
+function OwnerLedger({ d, me }: { d: { mine: PcEntry[]; transfers: PcTransfer[]; withdrawals: PcWithdrawal[] }; me: string }) {
+  type Line = { key: string; on: string; at: string; title: string; sub: string; amt: number; entry?: PcEntry; tone?: 'in' | 'out' | 'pending' };
+  const lines: Line[] = [
+    ...d.withdrawals.map((w) => ({ key: 'w' + w.id, on: w.withdrawn_on, at: w.created_at, title: 'Withdrawn from company', sub: [w.reference, w.note].filter(Boolean).join(' · '), amt: w.amount, tone: 'in' as const })),
+    ...d.transfers.map((t) => t.kind === 'given'
+      ? { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `Cash given to ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: -t.amount, tone: 'out' as const }
+      : { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `Cash returned by ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: t.amount, tone: 'in' as const }),
+    ...d.mine.filter((e) => e.holder_id === me && e.status !== 'rejected').map((e) => ({
+      key: 'e' + e.id, on: e.spent_on, at: e.created_at, title: e.paid_to || 'Expense', sub: [e.bill_no ? `Bill ${e.bill_no}` : '', e.description].filter(Boolean).join(' · '),
+      amt: e.status === 'approved' ? -e.amount : 0, entry: e, tone: e.status === 'approved' ? 'out' as const : 'pending' as const })),
+  ].sort((a, b) => a.on.localeCompare(b.on) || a.at.localeCompare(b.at));
+  let run = 0;
+  const withBal = lines.map((l) => { run += l.amt; return { ...l, bal: run }; }).reverse();
+  if (!withBal.length) return <Empty text="Nothing yet. Record a withdrawal to start." />;
+  return (
+    <Section title="My cash: in and out">
+      {withBal.map((l) => (
+        <Card key={l.key} onPress={l.entry ? () => router.push(`/pettycash/${l.entry!.id}`) : undefined}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={1}>{l.title}</Text>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: l.tone === 'in' ? colors.good : l.tone === 'pending' ? colors.warn : colors.bad }}>
+              {l.tone === 'pending' ? money(l.entry!.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
+            </Text>
+          </View>
+          <Muted>{date(l.on)}{l.sub ? ` · ${l.sub}` : ''}{l.tone === 'pending' ? ' · waiting for approval' : ''}</Muted>
+          <Muted>Balance after: {money(l.bal)}</Muted>
+        </Card>
+      ))}
+    </Section>
   );
 }
