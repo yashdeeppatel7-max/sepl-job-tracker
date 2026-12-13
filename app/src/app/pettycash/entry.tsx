@@ -5,7 +5,7 @@ import { Button, Card, Chips, ErrorBox, Field, Loading, Muted, Screen } from '..
 import { useAuth } from '../../lib/auth';
 import { parseNumber, parseUserDate, todayIso, toUserDate } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { billUrl, createEntry, getEntry, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
+import { billUrl, createEntry, getEntry, listPayees, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
@@ -17,9 +17,13 @@ export default function EntryForm() {
   const { data, error } = useQuery(async () => {
     const [entry, people] = await Promise.all([
       id ? getEntry(id) : Promise.resolve(null),
-      perms.pcOwner && !id ? listPeople() : Promise.resolve([]),
+      perms.pcOwner && !id ? Promise.all([listPeople(), listPayees()]) : Promise.resolve(null),
     ]);
-    return { entry, people };
+    const list = people ? [
+      ...people[0].filter((p) => p.id === me || p.petty_cash || p.role === 'petty_cash').map((p) => ({ value: p.id, label: p.id === me ? 'Me' : p.name })),
+      ...people[1].map((p) => ({ value: p.id, label: p.name })),
+    ] : [];
+    return { entry, people: list };
   }, [id]);
 
   const [who, setWho] = useState<string>(holder || me);
@@ -86,7 +90,7 @@ export default function EntryForm() {
         {perms.pcOwner && !id && data.people.length > 0 && (
           <>
             <Muted>Paid by</Muted>
-            <Chips options={data.people.filter((p) => p.id === me || p.petty_cash || p.role === 'petty_cash').map((p) => ({ value: p.id, label: p.id === me ? 'Me' : p.name }))} value={who} onChange={setWho} />
+            <Chips options={data.people} value={who} onChange={setWho} />
           </>
         )}
         <Field label="Bill no. (leave blank if no bill)" value={billNo} onChangeText={setBillNo} placeholder="e.g. 4471" autoCapitalize="characters" editable={!locked} />

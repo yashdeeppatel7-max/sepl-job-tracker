@@ -527,6 +527,38 @@ insert into pg_temp.results values ('PM without petty cash sees no petty cash',
   (select count(*) from pc_entries) = 0 and (select count(*) from pc_settings) = 0 and (select count(*) from public.pc_balances()) = 0);
 reset role;
 
+
+-- ---------- Petty cash fixes (0028) ----------
+-- Director gives cash to the production manager and to Bhagoji (no login), and records Bhagoji's expense
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000005', 5000);
+insert into pc_transfers (holder_id, amount) select id, 3000 from pc_payees where name = 'Bhagoji Patil';
+insert into pc_entries (holder_id, amount, paid_to, description) select id, 700, 'Tyre shop', 'Puncture' from pc_payees where name = 'Bhagoji Patil';
+insert into pg_temp.results values ('PC: no-login person gets cash, expense and balance',
+  (select balance from public.pc_balances() where name = 'Bhagoji Patil') = 2300
+  and (select holder_name from pc_entries where paid_to = 'Tyre shop') = 'Bhagoji Patil');
+reset role;
+insert into pg_temp.results values ('PC: staff given cash get the petty cash tab',
+  (select petty_cash from profiles where id = '00000000-0000-0000-0000-000000000005'));
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000005'; set role authenticated;
+insert into pc_entries (amount, paid_to, description) values (100, 'Tea', 'Tea');
+insert into pg_temp.results values ('PC: PM given cash sees only own entries and balance',
+  (select count(*) from pc_entries) = 1 and (select count(*) from public.pc_balances()) = 1
+  and (select balance from public.pc_balances()) = 5000);
+reset role;
+-- Admin sees only their own petty cash
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003'; set role authenticated;
+insert into pg_temp.results values ('PC: Admin sees no one else''s entries, balances or withdrawals',
+  (select count(*) from pc_entries) = 0 and (select count(*) from public.pc_balances() where holder_id <> '00000000-0000-0000-0000-000000000003') = 0
+  and (select count(*) from pc_withdrawals) = 0);
+reset role;
+-- Accounts: approved bills only, no balances
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000004'; set role authenticated;
+insert into pg_temp.results values ('PC: Accounts sees approved bills but no balances',
+  (select count(*) from pc_entries where status <> 'approved') = 0 and (select count(*) from pc_entries) > 0
+  and (select count(*) from public.pc_balances()) = 0);
+reset role;
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed

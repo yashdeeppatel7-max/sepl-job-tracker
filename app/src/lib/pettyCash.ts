@@ -14,7 +14,7 @@ export type PcEntry = {
   created_at: string; updated_at: string;
 };
 export type PcBalance = {
-  holder_id: string; name: string; role: string | null; is_pool: boolean; withdrawn: number; given: number; returned: number;
+  holder_id: string; name: string; role: string | null; is_pool: boolean; no_login?: boolean; withdrawn: number; given: number; returned: number;
   spent: number; pending: number; balance: number; last_entry: string | null;
 };
 export type PcTransfer = { id: string; holder_id: string; holder_name: string | null; kind: 'given' | 'returned'; given_on: string; amount: number; note: string | null; created_at: string };
@@ -91,6 +91,14 @@ export async function addWithdrawal(w: { withdrawn_on: string; amount: number; r
   must(await supabase.from('pc_withdrawals').insert(w).select('id'));
 }
 export async function deleteWithdrawal(id: string) { must(await supabase.from('pc_withdrawals').delete().eq('id', id).select('id')); }
+
+/** People without a login who get cash advances (the Director enters their expenses). */
+export async function listPayees(): Promise<{ id: string; name: string }[]> {
+  return must(await supabase.from('pc_payees').select('id, name').eq('active', true).order('name')) as { id: string; name: string }[];
+}
+export async function addPayee(name: string): Promise<string> {
+  return (must(await supabase.from('pc_payees').insert({ name }).select('id').single()) as { id: string }).id;
+}
 
 /** People the Director can give cash to: everyone active with a role. */
 export async function listPeople(): Promise<{ id: string; name: string; role: string | null; petty_cash: boolean }[]> {
