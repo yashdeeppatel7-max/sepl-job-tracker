@@ -460,7 +460,7 @@ update profiles set role = 'petty_cash' where id = '00000000-0000-0000-0000-0000
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
 insert into pc_withdrawals (withdrawn_on, amount, reference) values ('2026-12-01', 100000, 'CHQ 1');
 insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000018', 15000);
-insert into pc_entries (amount, paid_to, head_id) select 2000, 'Garland shop', id from pc_heads where name like 'Pooja%';
+insert into pc_entries (amount, paid_to, bill_no, description) values (2000, 'Garland shop', 'B-12', 'Garlands for pooja');
 insert into pg_temp.results values ('PC: director own entry auto-approved',
   (select status from pc_entries where paid_to = 'Garland shop') = 'approved');
 reset role;
@@ -469,7 +469,7 @@ reset role;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000018'; set role authenticated;
 insert into pg_temp.results values ('PC staff sees NO jobs/items/stages',
   (select count(*) from jobs) = 0 and (select count(*) from line_items) = 0 and (select count(*) from stages) = 0);
-insert into pc_entries (amount, paid_to, head_id) select 1200, 'Hardware store', id from pc_heads where name like 'Hardware%';
+insert into pc_entries (amount, paid_to, bill_no, description) values (1200, 'Hardware store', '4471', 'Bolts and nuts');
 insert into pc_entries (amount, paid_to, status) values (500, 'Tea stall', 'approved');
 insert into pg_temp.results values ('PC staff entries start pending (cannot self-approve)',
   (select count(*) from pc_entries where status = 'pending') = 2 and (select count(*) from pc_entries) = 2);
@@ -506,7 +506,7 @@ reset role;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000018'; set role authenticated;
 update pc_entries set amount = 1 where paid_to = 'Hardware store';
 insert into pg_temp.results values ('PC staff cannot edit approved entry', (select amount from pc_entries where paid_to = 'Hardware store') = 1200);
-update pc_entries set note = 'bill attached' where paid_to = 'Tea stall';
+update pc_entries set description = 'Tea for TPI visit' where paid_to = 'Tea stall';
 insert into pg_temp.results values ('PC rejected entry edited goes back to pending', (select status from pc_entries where paid_to = 'Tea stall') = 'pending');
 reset role;
 
@@ -524,7 +524,7 @@ reset role;
 -- Production manager without petty cash flag sees nothing
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000005'; set role authenticated;
 insert into pg_temp.results values ('PM without petty cash sees no petty cash',
-  (select count(*) from pc_entries) = 0 and (select count(*) from pc_heads) = 0 and (select count(*) from public.pc_balances()) = 0);
+  (select count(*) from pc_entries) = 0 and (select count(*) from pc_settings) = 0 and (select count(*) from public.pc_balances()) = 0);
 reset role;
 
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;

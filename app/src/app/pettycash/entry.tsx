@@ -5,7 +5,7 @@ import { Button, Card, Chips, ErrorBox, Field, Loading, Muted, Screen } from '..
 import { useAuth } from '../../lib/auth';
 import { parseNumber, parseUserDate, todayIso, toUserDate } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { billUrl, createEntry, getEntry, listHeads, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
+import { billUrl, createEntry, getEntry, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
@@ -15,19 +15,19 @@ export default function EntryForm() {
   const { perms, session } = useAuth();
   const me = session?.user.id ?? '';
   const { data, error } = useQuery(async () => {
-    const [heads, entry, people] = await Promise.all([
-      listHeads(), id ? getEntry(id) : Promise.resolve(null),
+    const [entry, people] = await Promise.all([
+      id ? getEntry(id) : Promise.resolve(null),
       perms.pcOwner && !id ? listPeople() : Promise.resolve([]),
     ]);
-    return { heads, entry, people };
+    return { entry, people };
   }, [id]);
 
   const [who, setWho] = useState<string>(holder || me);
   const [on, setOn] = useState(toUserDate(todayIso()));
   const [amount, setAmount] = useState('');
   const [paidTo, setPaidTo] = useState('');
-  const [head, setHead] = useState<string>('');
-  const [note, setNote] = useState('');
+  const [billNo, setBillNo] = useState('');
+  const [desc, setDesc] = useState('');
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [billPath, setBillPath] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export default function EntryForm() {
     const e = data.entry;
     if (e) {
       setWho(e.holder_id); setOn(toUserDate(e.spent_on)); setAmount(String(e.amount)); setPaidTo(e.paid_to);
-      setHead(e.head_id ?? ''); setNote(e.note ?? ''); setBillPath(e.bill_path);
+      setBillNo(e.bill_no ?? ''); setDesc(e.description ?? ''); setBillPath(e.bill_path);
       if (e.bill_path) billUrl(e.bill_path).then(setPreview);
     }
     setLoaded(true);
@@ -57,13 +57,13 @@ export default function EntryForm() {
     const d = parseUserDate(on);
     if (a == null || a <= 0) return notify('Enter the amount');
     if (!d) return notify('Check the date', 'Use the format 31.12.2026');
-    if (!paidTo.trim()) return notify('Enter who you paid', 'For example the shop name or the person');
-    if (!head) return notify('Pick an expense head');
+    if (!paidTo.trim()) return notify('Enter who you paid', 'The company / shop name, or the person');
+    if (!desc.trim()) return notify('Enter a description', 'What was bought or paid for');
     setBusy(true);
     try {
       let path = billPath;
       if (photo) path = await uploadBill(who, photo);
-      const fields = { spent_on: d, amount: a, paid_to: paidTo.trim(), head_id: head, note: note.trim() || null, bill_path: path };
+      const fields = { spent_on: d, amount: a, paid_to: paidTo.trim(), bill_no: billNo.trim() || null, description: desc.trim(), bill_path: path };
       if (id) await updateEntry(id, fields);
       else await createEntry({ ...fields, holder_id: who });
       if (!id && !perms.pcOwner) notify('Saved', 'Sent to the Director for approval.');
@@ -85,23 +85,15 @@ export default function EntryForm() {
       <Card>
         {perms.pcOwner && !id && data.people.length > 0 && (
           <>
-            <Muted>Spent by</Muted>
+            <Muted>Paid by</Muted>
             <Chips options={data.people.filter((p) => p.id === me || p.petty_cash || p.role === 'petty_cash').map((p) => ({ value: p.id, label: p.id === me ? 'Me' : p.name }))} value={who} onChange={setWho} />
           </>
         )}
-        <Field label="Date" value={on} onChangeText={setOn} placeholder="31.12.2026" editable={!locked} />
+        <Field label="Bill no. (leave blank if no bill)" value={billNo} onChangeText={setBillNo} placeholder="e.g. 4471" autoCapitalize="characters" editable={!locked} />
+        <Field label="Bill date" value={on} onChangeText={setOn} placeholder="31.12.2026" editable={!locked} />
+        <Field label="Paid to (company / person)" value={paidTo} onChangeText={setPaidTo} placeholder="e.g. Shree Hardware" editable={!locked} />
+        <Field label="Description (what for)" value={desc} onChangeText={setDesc} placeholder="e.g. Bolts, nuts, cutting wheel" multiline editable={!locked} />
         <Field label="Amount (₹)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="e.g. 1250" editable={!locked} />
-        <Field label="Paid to" value={paidTo} onChangeText={setPaidTo} placeholder="Shop or person name" editable={!locked} />
-        <Muted>Expense head</Muted>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {data.heads.map((h) => (
-            <Text key={h.id} onPress={locked ? undefined : () => setHead(h.id)}
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, overflow: 'hidden',
-                borderColor: head === h.id ? colors.primary : colors.border, backgroundColor: head === h.id ? colors.primary : colors.surface,
-                color: head === h.id ? '#fff' : colors.text, fontSize: 14 }}>{h.name}</Text>
-          ))}
-        </View>
-        <Field label="Note (what was bought / why)" value={note} onChangeText={setNote} multiline editable={!locked} />
         <Muted>Bill photo (optional)</Muted>
         {preview && <Image source={{ uri: preview }} style={{ width: '100%', height: 240, borderRadius: 8, backgroundColor: colors.chip }} resizeMode="contain" />}
         {!locked && <Button title={preview ? 'Change photo' : 'Take / choose photo'} kind="secondary" icon="camera-outline" onPress={choosePhoto} />}

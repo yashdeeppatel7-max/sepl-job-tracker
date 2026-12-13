@@ -2,11 +2,11 @@
 -- Petty cash
 --  * Director/CEO record cash withdrawn from the company and cash given
 --    to staff (or returned by them). Only owners hand out cash.
---  * Every cash holder adds their own expenses (date, amount, paid to,
---    expense head, note, bill photo). Owners' own entries are approved
+--  * Every cash holder adds their own expenses (bill no., date, amount,
+--    paid to, description, bill photo). Owners' own entries are approved
 --    straight away; everyone else's wait for an owner to approve.
---  * Accounts see approved entries only, export them for Tally and mark
---    them as posted. Posted entries are locked.
+--  * Accounts see approved entries only (with bill details), export them
+--    and mark them as posted in Tally. Posted entries are locked.
 -- =====================================================================
 
 -- Petty-cash-only staff must not see jobs, items or stages.
@@ -34,31 +34,10 @@ language sql stable security definer set search_path = public as $$
   select coalesce(nullif(full_name, ''), email, '') from profiles where id = p
 $$;
 
--- ---------- Expense heads (mapped to Tally ledgers) --------------------
-create table if not exists pc_heads (
-  id            uuid primary key default gen_random_uuid(),
-  name          text not null unique,
-  tally_ledger  text not null,
-  sort          int  not null default 100,
-  active        boolean not null default true,
-  created_at    timestamptz not null default now()
-);
-insert into pc_heads (name, tally_ledger, sort) values
-  ('Hardware / stores',      'Stores & Spares',       10),
-  ('Salary / wages',         'Salary & Wages',        20),
-  ('Staff welfare / food',   'Staff Welfare',         30),
-  ('Pooja / garland',        'Pooja Expenses',        40),
-  ('Conveyance / travel',    'Conveyance',            50),
-  ('Courier / postage',      'Postage & Courier',     60),
-  ('Repairs & maintenance',  'Repairs & Maintenance', 70),
-  ('Miscellaneous',          'Miscellaneous Expenses',90)
-on conflict (name) do nothing;
-
 -- ---------- Settings (one row) ------------------------------------------
 create table if not exists pc_settings (
   id              boolean primary key default true check (id),
-  low_cash_limit  numeric not null default 20000,
-  cash_ledger     text not null default 'Cash'
+  low_cash_limit  numeric not null default 20000
 );
 insert into pc_settings (id) values (true) on conflict do nothing;
 
@@ -93,9 +72,9 @@ create table if not exists pc_entries (
   holder_name    text,
   spent_on       date not null default current_date,
   amount         numeric not null check (amount > 0),
-  paid_to        text not null default '',
-  head_id        uuid references pc_heads(id),
-  note           text,
+  bill_no        text,                     -- blank when there is no bill
+  paid_to        text not null default '', -- company / person paid
+  description    text not null default '', -- what it was for
   bill_path      text,                     -- photo in storage bucket pc-bills
   status         text not null default 'pending' check (status in ('pending','approved','rejected')),
   reject_reason  text,
@@ -144,8 +123,8 @@ begin
     new.posted_at := case when new.posted then now() end;
     new.posted_by_name := case when new.posted then public.profile_name(me) end;
     -- nothing else changed: done
-    if (new.spent_on, new.amount, new.paid_to, new.head_id, new.note, new.bill_path, new.status, new.reject_reason)
-       is not distinct from (old.spent_on, old.amount, old.paid_to, old.head_id, old.note, old.bill_path, old.status, old.reject_reason) then
+    if (new.spent_on, new.amount, new.paid_to, new.bill_no, new.description, new.bill_path, new.status, new.reject_reason)
+       is not distinct from (old.spent_on, old.amount, old.paid_to, old.bill_no, old.description, old.bill_path, old.status, old.reject_reason) then
       return new;
     end if;
   end if;
@@ -161,8 +140,8 @@ begin
 
   if public.pc_books() and old.holder_id <> me then
     -- Accounts: only the posted flag
-    if (new.spent_on, new.amount, new.paid_to, new.head_id, new.note, new.bill_path, new.status, new.reject_reason)
-       is distinct from (old.spent_on, old.amount, old.paid_to, old.head_id, old.note, old.bill_path, old.status, old.reject_reason) then
+    if (new.spent_on, new.amount, new.paid_to, new.bill_no, new.description, new.bill_path, new.status, new.reject_reason)
+       is distinct from (old.spent_on, old.amount, old.paid_to, old.bill_no, old.description, old.bill_path, old.status, old.reject_reason) then
       raise exception 'Accounts can only mark entries as posted';
     end if;
     return new;
@@ -188,16 +167,11 @@ create trigger pc_transfer_name before insert or update on pc_transfers
   for each row execute function public.pc_transfer_name();
 
 -- ---------- Row-level security -----------------------------------------
-alter table pc_heads       enable row level security;
 alter table pc_settings    enable row level security;
 alter table pc_withdrawals enable row level security;
 alter table pc_transfers   enable row level security;
 alter table pc_entries     enable row level security;
 
-drop policy if exists pc_heads_read on pc_heads;
-drop policy if exists pc_heads_write on pc_heads;
-create policy pc_heads_read  on pc_heads for select using (public.pc_access());
-create policy pc_heads_write on pc_heads for all using (public.is_mgmt()) with check (public.is_mgmt());
 
 drop policy if exists pc_settings_read on pc_settings;
 drop policy if exists pc_settings_write on pc_settings;
@@ -228,7 +202,7 @@ create policy pc_en_update on pc_entries for update using (
 create policy pc_en_delete on pc_entries for delete using (
   not posted and (public.is_owner() or (holder_id = auth.uid() and status <> 'approved')));
 
-grant select, insert, update, delete on pc_heads, pc_settings, pc_withdrawals, pc_transfers, pc_entries to authenticated;
+grant select, insert, update, delete on pc_settings, pc_withdrawals, pc_transfers, pc_entries to authenticated;
 
 -- ---------- Balances ----------------------------------------------------
 -- One row per cash holder. The Director/CEO's own cash ("the pool") is

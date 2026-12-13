@@ -5,7 +5,7 @@ import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Screen, Section }
 import { EntryCard } from '../../components/PcEntryCard';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
-import { getSettings, listBalances, listEntries, listHeads, type PcBalance, type PcEntry } from '../../lib/pettyCash';
+import { getSettings, listBalances, listEntries, type PcBalance, type PcEntry } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors, space } from '../../theme';
 
@@ -16,19 +16,18 @@ export default function PettyCash() {
   const me = session?.user.id ?? '';
   const [tab, setTab] = useState<View_>(perms.pcOwner ? 'approve' : 'mine');
   const { data, error, loading, reload } = useQuery(async () => {
-    const [balances, heads, settings, mine, pending, recent] = await Promise.all([
-      listBalances(), listHeads(true), getSettings(),
+    const [balances, settings, mine, pending, recent] = await Promise.all([
+      listBalances(), getSettings(),
       listEntries({ holder: me, limit: 100 }),
       perms.pcSeeAll ? listEntries({ status: 'pending' }) : Promise.resolve([] as PcEntry[]),
       perms.pcBooks ? listEntries({ limit: 150 }) : Promise.resolve([] as PcEntry[]),
     ]);
-    return { balances, heads, settings, mine, pending, recent };
+    return { balances, settings, mine, pending, recent };
   }, [role, me]);
 
   if (!perms.pettyCash) return <Empty text="You don't have petty cash access. Ask the Director." />;
   if (!data) return <Screen>{error ? <ErrorBox message={error} /> : <Loading />}</Screen>;
 
-  const headName = (id: string | null) => data.heads.find((h) => h.id === id)?.name ?? 'No head';
   const myBal = data.balances.find((b) => b.holder_id === me);
   const total = data.balances.reduce((s, b) => s + b.balance, 0);
   const low = total < data.settings.low_cash_limit;
@@ -67,14 +66,14 @@ export default function PettyCash() {
           <View style={{ flex: 1 }}><Button title="Withdrawal" kind="secondary" icon="business-outline" onPress={() => router.push('/pettycash/cash?kind=withdraw')} /></View>
         </View>
       )}
-      {perms.pcBooks && <Button title="Accounts / Tally export" kind="secondary" icon="document-text-outline" onPress={() => router.push('/pettycash/books')} />}
+      {perms.pcBooks && <Button title="For Accounts: bills & Excel" kind="secondary" icon="document-text-outline" onPress={() => router.push('/pettycash/books')} />}
 
       {tabs.length > 1 && <Chips<View_> options={tabs} value={tab} onChange={setTab} />}
 
       {tab === 'approve' && perms.pcSeeAll && (
         <Section title="Waiting for approval">
           {data.pending.length === 0 ? <Empty text="Nothing to approve." /> :
-            data.pending.map((e) => <EntryCard key={e.id} e={e} head={headName(e.head_id)} showName approve={perms.pcOwner} onDone={reload} />)}
+            data.pending.map((e) => <EntryCard key={e.id} e={e} showName approve={perms.pcOwner} onDone={reload} />)}
         </Section>
       )}
 
@@ -88,18 +87,18 @@ export default function PettyCash() {
       {tab === 'mine' && (
         <Section title="My entries">
           {data.mine.length === 0 ? <Empty text="No expenses yet. Tap Add expense." /> :
-            data.mine.map((e) => <EntryCard key={e.id} e={e} head={headName(e.head_id)} />)}
+            data.mine.map((e) => <EntryCard key={e.id} e={e} />)}
         </Section>
       )}
 
       {tab === 'all' && perms.pcBooks && (
         <Section title={perms.pcSeeAll ? 'Latest entries' : 'Latest approved entries'}>
           {data.recent.length === 0 ? <Empty text="No entries yet." /> :
-            data.recent.map((e) => <EntryCard key={e.id} e={e} head={headName(e.head_id)} showName />)}
+            data.recent.map((e) => <EntryCard key={e.id} e={e} showName />)}
         </Section>
       )}
 
-      {perms.pcEditHeads && <Button title="Expense heads & settings" kind="secondary" icon="settings-outline" onPress={() => router.push('/pettycash/heads')} />}
+      {perms.pcOwner && <Button title="Low cash warning" kind="secondary" icon="settings-outline" onPress={() => router.push('/pettycash/settings')} />}
     </Screen>
   );
 }

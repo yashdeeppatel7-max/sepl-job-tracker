@@ -38,8 +38,8 @@ function RootStack() {
         <Stack.Screen name="pettycash/[id]" options={{ title: 'Expense' }} />
         <Stack.Screen name="pettycash/cash" options={{ title: 'Cash' }} />
         <Stack.Screen name="pettycash/person" options={{ title: 'Person' }} />
-        <Stack.Screen name="pettycash/books" options={{ title: 'Accounts / Tally' }} />
-        <Stack.Screen name="pettycash/heads" options={{ title: 'Expense heads' }} />
+        <Stack.Screen name="pettycash/books" options={{ title: 'Petty cash bills' }} />
+        <Stack.Screen name="pettycash/settings" options={{ title: 'Low cash warning' }} />
       </Stack.Protected>
     </Stack>
   );

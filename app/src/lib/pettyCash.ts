@@ -6,11 +6,10 @@ import { supabase } from './supabase';
 import { must } from './useQuery';
 import { date } from './format';
 
-export type PcHead = { id: string; name: string; tally_ledger: string; sort: number; active: boolean };
 export type PcStatus = 'pending' | 'approved' | 'rejected';
 export type PcEntry = {
   id: string; holder_id: string; holder_name: string | null; spent_on: string; amount: number; paid_to: string;
-  head_id: string | null; note: string | null; bill_path: string | null; status: PcStatus; reject_reason: string | null;
+  bill_no: string | null; description: string; bill_path: string | null; status: PcStatus; reject_reason: string | null;
   decided_by_name: string | null; decided_at: string | null; posted: boolean; posted_at: string | null; posted_by_name: string | null;
   created_at: string; updated_at: string;
 };
@@ -20,7 +19,7 @@ export type PcBalance = {
 };
 export type PcTransfer = { id: string; holder_id: string; holder_name: string | null; kind: 'given' | 'returned'; given_on: string; amount: number; note: string | null; created_at: string };
 export type PcWithdrawal = { id: string; withdrawn_on: string; amount: number; reference: string | null; note: string | null; created_at: string };
-export type PcSettings = { low_cash_limit: number; cash_ledger: string };
+export type PcSettings = { low_cash_limit: number };
 
 export const PC_STATUS_LABEL: Record<PcStatus, string> = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected' };
 export const pcStatusTone = (e: Pick<PcEntry, 'status' | 'posted'>) =>
@@ -30,19 +29,9 @@ export const pcStatusText = (e: Pick<PcEntry, 'status' | 'posted'>) => (e.posted
 const ENTRY_COLS = '*';
 const num = <T extends Record<string, any>>(r: T, keys: (keyof T)[]) => { keys.forEach((k) => { (r as any)[k] = Number(r[k] ?? 0); }); return r; };
 
-export async function listHeads(includeInactive = false): Promise<PcHead[]> {
-  let q = supabase.from('pc_heads').select('*').order('sort').order('name');
-  if (!includeInactive) q = q.eq('active', true);
-  return must(await q) as PcHead[];
-}
-export async function saveHead(h: Partial<PcHead> & { name: string; tally_ledger: string }) {
-  if (h.id) must(await supabase.from('pc_heads').update({ name: h.name, tally_ledger: h.tally_ledger, active: h.active ?? true, sort: h.sort }).eq('id', h.id).select('id'));
-  else must(await supabase.from('pc_heads').insert({ name: h.name, tally_ledger: h.tally_ledger, sort: h.sort ?? 100 }).select('id'));
-}
-
 export async function getSettings(): Promise<PcSettings> {
-  const r = must(await supabase.from('pc_settings').select('low_cash_limit, cash_ledger').maybeSingle()) as PcSettings | null;
-  return r ? { ...r, low_cash_limit: Number(r.low_cash_limit) } : { low_cash_limit: 20000, cash_ledger: 'Cash' };
+  const r = must(await supabase.from('pc_settings').select('low_cash_limit').maybeSingle()) as PcSettings | null;
+  return r ? { ...r, low_cash_limit: Number(r.low_cash_limit) } : { low_cash_limit: 20000 };
 }
 export async function saveSettings(s: Partial<PcSettings>) {
   must(await supabase.from('pc_settings').update(s).eq('id', true).select('id'));
@@ -67,7 +56,7 @@ export async function getEntry(id: string): Promise<PcEntry | null> {
   const e = must(await supabase.from('pc_entries').select(ENTRY_COLS).eq('id', id).maybeSingle()) as PcEntry | null;
   return e ? num(e, ['amount']) : null;
 }
-export type EntryInput = { holder_id?: string; spent_on: string; amount: number; paid_to: string; head_id: string | null; note: string | null; bill_path?: string | null };
+export type EntryInput = { holder_id?: string; spent_on: string; amount: number; paid_to: string; bill_no: string | null; description: string; bill_path?: string | null };
 export async function createEntry(e: EntryInput) {
   return must(await supabase.from('pc_entries').insert(e).select('id').single()) as { id: string };
 }
@@ -148,40 +137,29 @@ export async function billUrl(path: string): Promise<string | null> {
   return data?.signedUrl ?? null;
 }
 
-// ---------- Tally export ----------
-/** Excel with one Payment voucher line per entry + a summary by ledger. Shares the file on phones, downloads on computers. */
-export async function exportForTally(entries: PcEntry[], heads: PcHead[], cashLedger: string, title: string) {
-  const headById = Object.fromEntries(heads.map((h) => [h.id, h]));
-  const ledgerOf = (e: PcEntry) => headById[e.head_id ?? '']?.tally_ledger ?? 'Miscellaneous Expenses';
+// ---------- Excel for Accounts ----------
+/** One row per approved expense with its bill details. Shares the file on phones, downloads on computers. */
+export async function exportForAccounts(entries: PcEntry[], title: string) {
   const sorted = [...entries].sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at));
   const toDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
   const rows = sorted.map((e, i) => ({
     'Sr': i + 1,
-    'Date': toDate(e.spent_on),
-    'Voucher Type': 'Payment',
-    'Debit Ledger (expense)': ledgerOf(e),
-    'Credit Ledger': cashLedger,
+    'Bill date': toDate(e.spent_on),
+    'Bill no.': e.bill_no ?? '',
+    'Paid to (company / person)': e.paid_to,
+    'Description': e.description,
     'Amount': e.amount,
-    'Paid to': e.paid_to,
-    'Narration': [e.paid_to && `Paid to ${e.paid_to}`, e.note, `by ${e.holder_name ?? ''}`].filter(Boolean).join(' - '),
-    'Expense head': headById[e.head_id ?? '']?.name ?? '',
-    'Spent by': e.holder_name ?? '',
+    'Paid by': e.holder_name ?? '',
     'Approved by': e.decided_by_name ?? '',
     'Bill photo': e.bill_path ? 'Yes' : 'No',
     'Posted in Tally': e.posted ? 'Yes' : 'No',
   }));
-  const byLedger = new Map<string, { n: number; amt: number }>();
-  for (const e of sorted) { const k = ledgerOf(e); const v = byLedger.get(k) ?? { n: 0, amt: 0 }; v.n++; v.amt += e.amount; byLedger.set(k, v); }
-  const summary = [...byLedger.entries()].sort((a, b) => b[1].amt - a[1].amt).map(([ledger, v]) => ({ 'Tally ledger': ledger, 'Entries': v.n, 'Amount': v.amt }));
-  summary.push({ 'Tally ledger': 'TOTAL', 'Entries': sorted.length, 'Amount': sorted.reduce((s, e) => s + e.amount, 0) });
-
+  const total = sorted.reduce((s, e) => s + e.amount, 0);
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows, { cellDates: true, dateNF: 'dd-mm-yyyy' });
-  ws['!cols'] = [6, 12, 12, 24, 12, 12, 24, 50, 22, 16, 16, 10, 12].map((w) => ({ wch: w }));
-  XLSX.utils.book_append_sheet(wb, ws, 'Vouchers');
-  const ws2 = XLSX.utils.json_to_sheet(summary);
-  ws2['!cols'] = [{ wch: 28 }, { wch: 10 }, { wch: 14 }];
-  XLSX.utils.book_append_sheet(wb, ws2, 'By ledger');
+  XLSX.utils.sheet_add_aoa(ws, [['', '', '', '', 'TOTAL', total]], { origin: -1 });
+  ws['!cols'] = [6, 12, 12, 30, 40, 12, 16, 16, 10, 12].map((w) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Petty cash');
 
   const fileName = `Petty cash ${title}.xlsx`.replace(/[\\/:*?"<>|]/g, '-');
   if (Platform.OS === 'web') {

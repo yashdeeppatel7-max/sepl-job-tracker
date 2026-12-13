@@ -21,7 +21,6 @@ export const can = (role: Role | null | undefined, pettyCashFlag = false) => ({
   pcOwner: role === 'director' || role === 'ceo',          // withdraw, give cash, approve
   pcSeeAll: role === 'director' || role === 'ceo' || role === 'admin',
   pcBooks: role === 'director' || role === 'ceo' || role === 'admin' || role === 'accounts', // approved entries, Tally export
-  pcEditHeads: role === 'director' || role === 'ceo' || role === 'admin',
   manageUsers: role === 'director' || role === 'ceo',
   manageJobs: role === 'director' || role === 'ceo' || role === 'admin',
   importExcel: role === 'director' || role === 'ceo' || role === 'admin',

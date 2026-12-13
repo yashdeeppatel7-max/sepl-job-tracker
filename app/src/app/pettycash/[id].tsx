@@ -5,17 +5,14 @@ import { Button, Card, ErrorBox, Field, Loading, Muted, Pill, Row, Screen } from
 import { useAuth } from '../../lib/auth';
 import { date, dateTime, money } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { billUrl, deleteEntry, getEntry, listHeads, pcStatusText, pcStatusTone, updateEntry } from '../../lib/pettyCash';
+import { billUrl, deleteEntry, getEntry, pcStatusText, pcStatusTone, updateEntry } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
 export default function EntryDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { perms, session } = useAuth();
-  const { data, error, reload } = useQuery(async () => {
-    const [entry, heads] = await Promise.all([getEntry(id), listHeads(true)]);
-    return { entry, heads };
-  }, [id]);
+  const { data, error, reload } = useQuery(async () => ({ entry: await getEntry(id) }), [id]);
   const [photo, setPhoto] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -25,7 +22,6 @@ export default function EntryDetail() {
   if (!data) return <Loading />;
   const e = data.entry;
   if (!e) return <Screen><ErrorBox message="Entry not found (or you can't see it)." /></Screen>;
-  const head = data.heads.find((h) => h.id === e.head_id);
   const mine = e.holder_id === session?.user.id;
   const canEdit = !e.posted && (perms.pcOwner || (mine && e.status !== 'approved'));
   const canDelete = canEdit;
@@ -40,12 +36,11 @@ export default function EntryDetail() {
       <Card>
         <Text style={{ fontSize: 26, fontWeight: '700', color: colors.text }}>{money(e.amount)}</Text>
         <Pill label={pcStatusText(e)} tone={pcStatusTone(e)} />
-        <Row label="Date" value={date(e.spent_on)} />
+        <Row label="Bill no." value={e.bill_no || 'No bill no.'} />
+        <Row label="Bill date" value={date(e.spent_on)} />
         <Row label="Paid to" value={e.paid_to || '–'} />
-        <Row label="Expense head" value={head?.name ?? '–'} />
-        {perms.pcBooks && <Row label="Tally ledger" value={head?.tally_ledger ?? '–'} />}
-        <Row label="Spent by" value={e.holder_name ?? '–'} />
-        {e.note ? <Row label="Note" value={e.note} /> : null}
+        <Row label="Description" value={e.description || '–'} />
+        <Row label="Paid by" value={e.holder_name ?? '–'} />
         <Row label="Entered" value={dateTime(e.created_at)} />
         {e.decided_at && <Row label={e.status === 'rejected' ? 'Rejected by' : 'Approved by'} value={`${e.decided_by_name ?? ''}, ${dateTime(e.decided_at)}`} />}
         {e.status === 'rejected' && e.reject_reason ? <Row label="Reason" value={e.reject_reason} /> : null}

@@ -5,7 +5,7 @@ import { Button, Card, Empty, ErrorBox, Loading, Muted, Row, Screen, Section } f
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { deleteTransfer, listBalances, listEntries, listHeads, listTransfers } from '../../lib/pettyCash';
+import { deleteTransfer, listBalances, listEntries, listTransfers } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors, space } from '../../theme';
 
@@ -14,13 +14,12 @@ export default function Person() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { perms } = useAuth();
   const { data, error, loading, reload } = useQuery(async () => {
-    const [balances, transfers, entries, heads] = await Promise.all([listBalances(), listTransfers(id), listEntries({ holder: id }), listHeads(true)]);
-    return { bal: balances.find((b) => b.holder_id === id), transfers, entries, heads };
+    const [balances, transfers, entries] = await Promise.all([listBalances(), listTransfers(id), listEntries({ holder: id })]);
+    return { bal: balances.find((b) => b.holder_id === id), transfers, entries };
   }, [id]);
   if (error) return <Screen><ErrorBox message={error} /></Screen>;
   if (!data) return <Loading />;
   const b = data.bal;
-  const headName = (h: string | null) => data.heads.find((x) => x.id === h)?.name ?? 'No head';
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
@@ -60,7 +59,7 @@ export default function Person() {
       )}
       <Section title="Expenses">
         {data.entries.length === 0 ? <Empty text="No expenses yet." /> :
-          data.entries.map((e) => <EntryCard key={e.id} e={e} head={headName(e.head_id)} approve={perms.pcOwner} onDone={reload} />)}
+          data.entries.map((e) => <EntryCard key={e.id} e={e} approve={perms.pcOwner} onDone={reload} />)}
       </Section>
     </Screen>
   );
