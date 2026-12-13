@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Screen, Section } from '../../components/ui';
+import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Row, Screen, Section } from '../../components/ui';
 import { EntryCard } from '../../components/PcEntryCard';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
@@ -31,6 +31,7 @@ export default function PettyCash() {
   const myBal = data.balances.find((b) => b.holder_id === me);
   const total = data.balances.reduce((s, b) => s + b.balance, 0);
   const low = total < data.settings.low_cash_limit;
+  const givenOut = data.balances.filter((b) => !b.is_pool).reduce((s, b) => s + b.given - b.returned, 0);
 
   const tabs: { value: View_; label: string }[] = [
     ...(perms.pcSeeAll ? [{ value: 'approve' as const, label: `To approve (${data.pending.length})` }] : []),
@@ -45,10 +46,17 @@ export default function PettyCash() {
 
       {perms.pcBooks ? (
         <Card style={low ? { backgroundColor: colors.badBg, borderColor: colors.bad } : undefined}>
-          <Muted>Total petty cash in hand (everyone)</Muted>
-          <Text style={{ fontSize: 28, fontWeight: '700', color: low ? colors.bad : colors.text }}>{money(total)}</Text>
-          {low && <Text style={{ color: colors.bad, fontWeight: '600' }}>Low cash: below {money(data.settings.low_cash_limit)}. Time to withdraw again.</Text>}
-          {myBal && <Muted>With you: {money(myBal.balance)}{myBal.pending ? ` · ${money(myBal.pending)} waiting for approval` : ''}</Muted>}
+          {myBal ? (
+            <>
+              <Muted>{myBal.is_pool ? 'Cash with you (main cash)' : 'Cash with you'}</Muted>
+              <Text style={{ fontSize: 28, fontWeight: '700', color: myBal.balance < 0 ? colors.bad : colors.text }}>{money(myBal.balance)}</Text>
+              {myBal.is_pool && <Muted>Withdrawn {money(myBal.withdrawn)} − given to staff {money(givenOut)} − your expenses {money(myBal.spent)}</Muted>}
+            </>
+          ) : null}
+          <Row label="Cash with staff" value={money(total - (myBal?.balance ?? 0))} />
+          <Row label="Total petty cash in hand (you + staff)" value={money(total)} />
+          {low && <Text style={{ color: colors.bad, fontWeight: '600' }}>Low cash: total is below {money(data.settings.low_cash_limit)}. Time to withdraw again.</Text>}
+          {myBal?.pending ? <Muted>{money(myBal.pending)} of your expenses waiting for approval</Muted> : null}
         </Card>
       ) : (
         <Card>
