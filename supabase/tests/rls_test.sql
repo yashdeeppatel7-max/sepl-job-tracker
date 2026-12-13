@@ -450,6 +450,83 @@ insert into pg_temp.results values ('finance check: PO invoiced above its value 
   exists (select 1 from public.sheet_check() where job_no = '26-7000' and area = 'Finance' and problem like 'Invoices on this PO add up%'));
 reset role;
 
+
+-- ---------- Petty cash ----------
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000018','pc@x', '{"full_name":"Ramesh"}');
+update profiles set role = 'petty_cash' where id = '00000000-0000-0000-0000-000000000018';
+
+-- Director withdraws 1,00,000 and gives Ramesh 15,000
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+insert into pc_withdrawals (withdrawn_on, amount, reference) values ('2026-12-01', 100000, 'CHQ 1');
+insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000018', 15000);
+insert into pc_entries (amount, paid_to, bill_no, description) values (2000, 'Garland shop', 'B-12', 'Garlands for pooja');
+insert into pg_temp.results values ('PC: director own entry auto-approved',
+  (select status from pc_entries where paid_to = 'Garland shop') = 'approved');
+reset role;
+
+-- Ramesh: no jobs, own entries only, starts pending
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000018'; set role authenticated;
+insert into pg_temp.results values ('PC staff sees NO jobs/items/stages',
+  (select count(*) from jobs) = 0 and (select count(*) from line_items) = 0 and (select count(*) from stages) = 0);
+insert into pc_entries (amount, paid_to, bill_no, description) values (1200, 'Hardware store', '4471', 'Bolts and nuts');
+insert into pc_entries (amount, paid_to, status) values (500, 'Tea stall', 'approved');
+insert into pg_temp.results values ('PC staff entries start pending (cannot self-approve)',
+  (select count(*) from pc_entries where status = 'pending') = 2 and (select count(*) from pc_entries) = 2);
+insert into pg_temp.results values ('PC staff sees own balance only',
+  (select count(*) from public.pc_balances()) = 1 and (select balance from public.pc_balances()) = 15000
+  and (select pending from public.pc_balances()) = 1700);
+insert into pg_temp.results values ('PC staff sees NO withdrawals', (select count(*) from pc_withdrawals) = 0);
+do $$ begin
+  begin insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000018', 99999);
+        insert into pg_temp.results values ('PC staff cannot give self cash', false);
+  exception when others then insert into pg_temp.results values ('PC staff cannot give self cash', true); end;
+  begin insert into pc_entries (holder_id, amount) values ('00000000-0000-0000-0000-000000000001', 10);
+        insert into pg_temp.results values ('PC staff cannot add entries for others', false);
+  exception when others then insert into pg_temp.results values ('PC staff cannot add entries for others', true); end;
+end $$;
+reset role;
+
+-- Accounts sees only approved
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000004'; set role authenticated;
+insert into pg_temp.results values ('Accounts sees approved entries only', (select count(*) from pc_entries) = 1);
+reset role;
+
+-- Director approves the hardware entry, rejects the tea entry
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+update pc_entries set status = 'approved' where paid_to = 'Hardware store';
+update pc_entries set status = 'rejected', reject_reason = 'No bill' where paid_to = 'Tea stall';
+insert into pg_temp.results values ('PC balances after approval',
+  (select balance from public.pc_balances() where holder_id = '00000000-0000-0000-0000-000000000018') = 13800
+  and (select balance from public.pc_balances() where holder_id = '00000000-0000-0000-0000-000000000001') = 100000 - 15000 - 2000
+  and (select sum(balance) from public.pc_balances()) = 100000 - 2000 - 1200);
+reset role;
+
+-- Ramesh can't change an approved entry; fixing a rejected one sends it back to pending
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000018'; set role authenticated;
+update pc_entries set amount = 1 where paid_to = 'Hardware store';
+insert into pg_temp.results values ('PC staff cannot edit approved entry', (select amount from pc_entries where paid_to = 'Hardware store') = 1200);
+update pc_entries set description = 'Tea for TPI visit' where paid_to = 'Tea stall';
+insert into pg_temp.results values ('PC rejected entry edited goes back to pending', (select status from pc_entries where paid_to = 'Tea stall') = 'pending');
+reset role;
+
+-- Accounts marks approved entries posted, but can't change amounts
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000004'; set role authenticated;
+update pc_entries set posted = true where status = 'approved';
+do $$ begin
+  begin update pc_entries set amount = 5 where paid_to = 'Hardware store';
+        insert into pg_temp.results values ('Accounts cannot change amounts', false);
+  exception when others then insert into pg_temp.results values ('Accounts cannot change amounts', true); end;
+end $$;
+insert into pg_temp.results values ('Accounts marked 2 posted', (select count(*) from pc_entries where posted and posted_by_name = 'Accounts') = 2);
+reset role;
+
+-- Production manager without petty cash flag sees nothing
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000005'; set role authenticated;
+insert into pg_temp.results values ('PM without petty cash sees no petty cash',
+  (select count(*) from pc_entries) = 0 and (select count(*) from pc_settings) = 0 and (select count(*) from public.pc_balances()) = 0);
+reset role;
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed

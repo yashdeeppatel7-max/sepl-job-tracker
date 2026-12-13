@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, Stack } from 'expo-router';
+import { Redirect, router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Card, Chips, Empty, ErrorBox, Loading, Muted, Pill, ProgressBar } from '../../components/ui';
@@ -38,7 +38,14 @@ function matches(j: JobRow, f: Filter) {
   }
 }
 
-export default function Jobs() {
+export default function JobsTab() {
+  const { perms } = useAuth();
+  // petty-cash-only staff never see jobs
+  if (!perms.seeJobs && perms.pettyCash) return <Redirect href="/pettycash" />;
+  return <Jobs />;
+}
+
+function Jobs() {
   const { perms, role } = useAuth();
   const [period, setPeriod] = useState<string>(ALL_OPEN);
   const [filter, setFilter] = useState<Filter>('total');
