@@ -18,6 +18,7 @@ export default function More() {
         <Muted>{session?.user.email}</Muted>
         <Text style={{ color: colors.primary, fontWeight: '600', marginTop: 4 }}>{role ? ROLE_LABEL[role] : 'No role yet'}</Text>
         {!role && <Muted>Ask the Director or CEO to give you a role. Until then you can't see any jobs.</Muted>}
+        {profile?.petty_cash && role !== 'petty_cash' && <Muted>Also handles petty cash</Muted>}
       </Card>
       <Card style={{ padding: 0 }}>
         {perms.importExcel && <Item icon="cloud-upload-outline" label="Import POs from Excel" onPress={() => router.push('/import')} />}
@@ -39,8 +40,9 @@ export default function More() {
       )}
       <Card>
         <Text style={{ fontWeight: '600', color: colors.text }}>What you can see</Text>
-        <Muted>{perms.seeMoney ? '• PO values, invoices, payments and vendor bills' : '• Items and quantities only (no values)'}</Muted>
-        <Muted>{perms.updateProductionStages ? '• Update production stages' : '• View production stages'}</Muted>
+        {perms.pettyCash && <Muted>{perms.pcOwner ? '• Petty cash: give cash, approve expenses' : perms.pcBooks ? '• Petty cash: approved expenses and Tally export' : '• Petty cash: add your own expenses'}</Muted>}
+        {perms.seeJobs && <Muted>{perms.seeMoney ? '• PO values, invoices, payments and vendor bills' : '• Items and quantities only (no values)'}</Muted>}
+        {perms.seeJobs && <Muted>{perms.updateProductionStages ? '• Update production stages' : '• View production stages'}</Muted>}
         {perms.seeDespatch && <Muted>{perms.recordDespatch ? '• Record despatches' : '• View despatch status'}</Muted>}
       </Card>
     </Screen>

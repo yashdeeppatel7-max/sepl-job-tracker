@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { can, type Role } from './roles';
 import { supabase } from './supabase';
 
-type Profile = { id: string; full_name: string; role: Role | null; active: boolean };
+type Profile = { id: string; full_name: string; role: Role | null; active: boolean; petty_cash?: boolean };
 
 type AuthState = {
   loading: boolean;
@@ -24,7 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function loadProfile(s: Session | null) {
     if (!s) { setProfile(null); return; }
-    const { data } = await supabase.from('profiles').select('id, full_name, role, active').eq('id', s.user.id).maybeSingle();
+    let res = await supabase.from('profiles').select('id, full_name, role, active, petty_cash').eq('id', s.user.id).maybeSingle();
+    // before the petty cash database change is live the column doesn't exist yet
+    if (res.error) res = await supabase.from('profiles').select('id, full_name, role, active').eq('id', s.user.id).maybeSingle();
+    const data = res.data;
     setProfile((data as Profile) ?? null);
   }
 
@@ -48,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session,
     profile,
     role,
-    perms: can(role),
+    perms: can(role, !!profile?.petty_cash),
     refreshProfile: () => loadProfile(session),
     signOut: async () => { await supabase.auth.signOut(); },
   };

@@ -351,17 +351,17 @@ export async function findJobByNo(job_no: string) {
 }
 
 // ---------- users ----------
-export type ProfileRow = { id: string; full_name: string; email?: string | null; role: string | null; active: boolean; created_at: string };
+export type ProfileRow = { id: string; full_name: string; email?: string | null; role: string | null; active: boolean; created_at: string; petty_cash?: boolean };
 export async function listProfiles(): Promise<ProfileRow[]> {
   return must(await supabase.from('profiles').select('*').order('full_name')) as ProfileRow[];
 }
-export async function updateProfile(id: string, patch: { role?: string | null; active?: boolean; full_name?: string }) {
+export async function updateProfile(id: string, patch: { role?: string | null; active?: boolean; full_name?: string; petty_cash?: boolean }) {
   must(await supabase.from('profiles').update(patch).eq('id', id).select('id'));
 }
 /** Calls the manage-users Edge Function (needs the service key, so it runs on the server). */
 export async function createUser(u: { email: string; password: string; full_name: string; role: string }) {
   // The add-user server function may predate newer roles: create with the closest older role, then switch.
-  const NEWER: Record<string, string> = { production_incharge: 'production_manager' };
+  const NEWER: Record<string, string> = { production_incharge: 'production_manager', petty_cash: 'production_manager' };
   const { data, error } = await supabase.functions.invoke('manage-users', { body: { action: 'create', ...u, role: NEWER[u.role] ?? u.role } });
   if (error) {
     const ctx = (error as any).context;
