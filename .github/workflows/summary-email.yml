@@ -1,8 +1,10 @@
 # Morning summary emails, sent from a Gmail account.
 #   Daily  (Mon–Sat, about 8:00 AM India time) to the Director and the CEO:
-#          what moved since the last report, and what is stuck.
+#          work moved, POs ready for despatch (RFD) and items despatched. No money.
 #          Monday's email covers Saturday and Sunday.
-#   Weekly (Mondays, about 8:15 AM India time) to the Director only: payments due.
+#   Weekly payments-due email (Director only): paused at the Director's request (2026-12-16).
+#          It can still be sent by hand (Run workflow -> weekly); to schedule it again,
+#          add back the cron line '45 2 * * 1' (Mondays 8:15 AM India time).
 #
 # Emails go to the login emails of the Director and CEO (app: More -> Users & roles).
 #
@@ -18,7 +20,6 @@ name: Summary emails
 on:
   schedule:
     - cron: '30 2 * * 1-6'   # 02:30 UTC = 8:00 AM India time, Monday to Saturday
-    - cron: '45 2 * * 1'     # 02:45 UTC = 8:15 AM India time, Mondays
   workflow_dispatch:
     inputs:
       summary:
