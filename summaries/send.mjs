@@ -57,38 +57,34 @@ function movedText(items) {
 }
 
 // ---------- daily ----------
+// Work moved, POs ready for despatch (RFD) and items despatched. No money in this email.
+const itemNames = (items) => items.length > 4 ? plural(items.length, 'item')
+  : items.map((i) => `${short(i.item, 30)}${i.qty && Number(i.qty) !== 1 ? ` ×${Number(i.qty)}` : ''}`).join(', ');
+
 function daily(d) {
   const sinceText = Date.parse(d.today) - Date.parse(d.since) > 86400000 ? `since ${day(d.since)}` : `yesterday (${day(d.since)})`;
-  const B = [{ p: `What moved ${sinceText}, and what's stuck.` }];
+  const B = [{ p: `Work moved ${sinceText}, POs ready for despatch, and what was despatched.` }];
 
   const itemCount = d.moves.reduce((n, m) => n + m.items.length, 0);
-  section(B, `Work moved: ${plural(d.moves.length, 'PO')}, ${plural(itemCount, 'item')}`, d.moves,
+  if (d.moves.length) section(B, `Work moved: ${plural(d.moves.length, 'PO')}, ${plural(itemCount, 'item')}`, d.moves,
     (m) => `<b>${esc(po(m))}</b>: ${esc(movedText(m.items))}`, BLUE);
+  else B.push({ title: 'Work moved', color: BLUE, rows: ['No stage updates were entered in the app.'], more: 0 });
 
-  section(B, `Despatched: ${plural(d.despatches.length, 'PO')}`, d.despatches, (m) => {
+  const rfdItems = d.rfd.reduce((n, m) => n + m.items.length, 0);
+  if (d.rfd.length) section(B, `Ready for despatch (RFD): ${plural(d.rfd.length, 'PO')}, ${plural(rfdItems, 'item')}`, d.rfd, (m) => {
+    const part = m.items.some((i) => i.part) ? ' (part despatched)' : '';
+    return `<b>${esc(po(m))}</b>: ${esc(itemNames(m.items))}${part}${m.days > 0 ? ` · ready ${plural(m.days, 'day')}` : ' · ready since today'}`;
+  }, ORANGE);
+  else B.push({ title: 'Ready for despatch (RFD)', color: ORANGE, rows: ['No PO is waiting for despatch.'], more: 0 });
+
+  const despItems = d.despatches.reduce((n, m) => n + m.items.length, 0);
+  if (d.despatches.length) section(B, `Despatched: ${plural(d.despatches.length, 'PO')}, ${plural(despItems, 'item')}`, d.despatches, (m) => {
     const part = m.items.filter((i) => i.part).length;
-    const names = m.items.length > 4 ? plural(m.items.length, 'item') : m.items.map((i) => short(i.item, 30)).join(', ');
-    return `<b>${esc(po(m))}</b>: ${esc(names)}${part ? ` (${part === m.items.length ? 'part' : part + ' part'})` : ''}`;
+    return `<b>${esc(po(m))}</b>: ${esc(itemNames(m.items))}${part ? ` (${part === m.items.length ? 'part' : part + ' part'})` : ''}`;
   }, BLUE);
+  else B.push({ title: 'Despatched', color: BLUE, rows: ['Nothing was despatched.'], more: 0 });
 
-  const invTotal = d.invoices.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-  section(B, `Invoices raised: ${d.invoices.length}, ${inr(invTotal)}`, d.invoices,
-    (i) => `<b>${esc(i.invoice_no)}</b> · ${esc(i.job_no)} ${esc(i.cust)} · ${i.amount == null ? 'no amount' : inr(i.amount)}${i.credit_note ? ' (credit note)' : ''}`, BLUE);
-
-  const payTotal = d.payments.reduce((s, p) => s + Number(p.amount), 0);
-  section(B, `Payments received: ${inr(payTotal)}`, d.payments,
-    (p) => `<b>${esc(p.cust)}</b> ${inr(p.amount)} · ${esc(p.invoice_no)} (${esc(p.job_no)})`, BLUE);
-
-  if (!d.moves.length && !d.despatches.length && !d.invoices.length && !d.payments.length)
-    B.push({ p: 'No updates were entered in the app.' });
-
-  section(B, `Due in the next 7 days: ${d.due_soon.length}`, d.due_soon,
-    (o) => `<b>${esc(po(o))}</b>: ${o.in === 0 ? 'due today' : `in ${plural(o.in, 'day')}`}, at ${esc(o.stage)}`, ORANGE);
-
-  section(B, `No update for 10+ days: ${plural(d.idle.length, 'PO')}`, d.idle,
-    (o) => `<b>${esc(po(o))}</b>: ${o.days} days, at ${esc(o.stage)}`, ORANGE);
-
-  const subject = `SEPL daily update, ${day(d.today)}: ${plural(d.moves.length + d.despatches.length, 'PO')} moved, ${d.idle.length} with no update`;
+  const subject = `SEPL daily update, ${day(d.today)}: ${plural(d.moves.length, 'PO')} moved, ${d.rfd.length} RFD, ${d.despatches.length} despatched`;
   return { subject, title: `Daily update · ${day(d.today)}`, blocks: B };
 }
 

@@ -108,15 +108,12 @@ Every sheet sync saves the rows it sent (`sheet_rows`). `sheet_check()` (migrati
 
 ## Summary emails
 
-`.github/workflows/summary-email.yml` sends two emails from a Gmail account (SMTP with an app password):
-
-- **Daily**, Mon–Sat about 8:00 AM India time, to the Director and the CEO: work moved, despatches,
-  invoices and payments since the last email (Monday covers Sat + Sun), plus
-  POs due in 7 days and POs with no update for 10+ days.
-- **Weekly**, Mondays about 8:15 AM, to the Director only: money customers owe (by age, past due date,
-  by customer, oldest), payments received in the last 7 days, and unpaid supplier bills.
+`.github/workflows/summary-email.yml` sends a daily email from a Gmail account (SMTP with an app password),
+Mon–Sat about 8:00 AM India time, to the Director and the CEO: work moved since the last email
+(Monday covers Sat + Sun), POs ready for despatch (RFD) and items despatched. It has no money in it.
+The weekly payments-due email (`summaries/weekly.sql`) is paused; it can still be sent by hand from
+Actions -> "Summary emails" -> Run workflow -> weekly.
 
 Recipients are the login emails of active Director/CEO users (`summaries/recipients.sql`), unless the
 `MAIL_TO_DIRECTOR` / `MAIL_TO_CEO` secrets are set. Secrets `GMAIL_USER` and `GMAIL_APP_PASSWORD` are required.
-Queries: `summaries/daily.sql`, `summaries/weekly.sql` (read-only). Email: `summaries/send.mjs`.
 Preview locally with `DRY_RUN=true node summaries/send.mjs daily data.json` (writes summary-preview.html).
