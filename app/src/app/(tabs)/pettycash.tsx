@@ -169,14 +169,22 @@ function OwnerLedger({ d, me, online }: { d: { mine: PcEntry[]; transfers: PcTra
     <Section title={online ? 'Online advances sent (total so far)' : 'My cash: in and out'}>
       {withBal.map((l) => (
         <Card key={l.key} onPress={l.entry ? () => router.push(`/pettycash/${l.entry!.id}`) : undefined}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={1}>{l.title}</Text>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: l.tone === 'in' ? colors.good : l.tone === 'pending' ? colors.warn : colors.bad }}>
-              {l.tone === 'pending' ? money(l.entry!.amount) : l.entry ? '− ' + money(l.entry.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
-            </Text>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            {/* balance after this line, on the left */}
+            <View style={{ width: 118, paddingRight: 10, borderRightWidth: 1, borderRightColor: colors.border }}>
+              <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '600', textTransform: 'uppercase' }}>{online ? 'Total sent' : 'Balance'}</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: !online && l.bal < 0 ? colors.bad : colors.primary }}>{money(online ? -l.bal : l.bal)}</Text>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={2}>{l.title}</Text>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: l.tone === 'in' ? colors.good : l.tone === 'pending' ? colors.warn : colors.bad }}>
+                  {l.tone === 'pending' ? money(l.entry!.amount) : l.entry ? '− ' + money(l.entry.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
+                </Text>
+              </View>
+              <Muted>{date(l.on)}{l.sub ? ` · ${l.sub}` : ''}{l.tone === 'pending' ? ' · waiting for approval' : ''}</Muted>
+            </View>
           </View>
-          <Muted>{date(l.on)}{l.sub ? ` · ${l.sub}` : ''}{l.tone === 'pending' ? ' · waiting for approval' : ''}</Muted>
-          <Muted>{online ? 'Total after' : 'Balance after'}: {money(online ? -l.bal : l.bal)}</Muted>
         </Card>
       ))}
     </Section>
