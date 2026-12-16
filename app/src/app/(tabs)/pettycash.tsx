@@ -5,7 +5,7 @@ import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Row, Screen, Sect
 import { EntryCard } from '../../components/PcEntryCard';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
-import { getSettings, listBalances, listEntries, listTransfers, listWithdrawals, type PcBalance, type PcEntry, type PcTransfer, type PcWithdrawal } from '../../lib/pettyCash';
+import { getSettings, listBalances, listEntries, listTransfers, listWithdrawals, PC_MODE_LABEL, type PcBalance, type PcEntry, type PcMode, type PcTransfer, type PcWithdrawal } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors, space } from '../../theme';
 
@@ -15,24 +15,28 @@ export default function PettyCash() {
   const { perms, session, role } = useAuth();
   const me = session?.user.id ?? '';
   const [tab, setTab] = useState<View_>(perms.pcOwner ? 'approve' : 'mine');
+  const [mode, setModeState] = useState<PcMode>(() => { try { return globalThis.localStorage?.getItem('pcMode') === 'online' ? 'online' : 'cash'; } catch { return 'cash'; } });
+  const setMode = (m: PcMode) => { setModeState(m); try { globalThis.localStorage?.setItem('pcMode', m); } catch { /* ignore */ } };
+  const online = mode === 'online';
   const { data, error, loading, reload } = useQuery(async () => {
-    const [balances, settings, mine, pending, recent, transfers, withdrawals] = await Promise.all([
-      listBalances(), getSettings(),
-      listEntries({ holder: me, limit: 200 }),
+    const [balances, settings, mine, allPending, recent, transfers, withdrawals] = await Promise.all([
+      listBalances(mode), getSettings(),
+      listEntries({ mode, holder: me, limit: 200 }),
       perms.pcSeeAll ? listEntries({ status: 'pending' }) : Promise.resolve([] as PcEntry[]),
-      perms.pcSeeAll ? listEntries({ limit: 150 }) : Promise.resolve([] as PcEntry[]),
-      perms.pcOwner ? listTransfers() : Promise.resolve([] as PcTransfer[]),
-      perms.pcOwner ? listWithdrawals() : Promise.resolve([] as PcWithdrawal[]),
+      perms.pcSeeAll ? listEntries({ mode, limit: 150 }) : Promise.resolve([] as PcEntry[]),
+      perms.pcOwner ? listTransfers(undefined, mode) : Promise.resolve([] as PcTransfer[]),
+      perms.pcOwner && mode === 'cash' ? listWithdrawals('cash') : Promise.resolve([] as PcWithdrawal[]),
     ]);
-    return { balances, settings, mine, pending, recent, transfers, withdrawals };
-  }, [role, me]);
+    const pendingIn = (m: PcMode) => allPending.filter((e) => (e.mode ?? 'cash') === m).length;
+    return { balances, settings, mine, pending: allPending.filter((e) => (e.mode ?? 'cash') === mode), pendingCash: pendingIn('cash'), pendingOnline: pendingIn('online'), recent, transfers, withdrawals };
+  }, [role, me, mode]);
 
   if (!perms.pettyCash) return <Empty text="You don't have petty cash access. Ask the Director." />;
   if (!data) return <Screen>{error ? <ErrorBox message={error} /> : <Loading />}</Screen>;
 
   const myBal = data.balances.find((b) => b.holder_id === me);
   const total = data.balances.reduce((s, b) => s + b.balance, 0);
-  const low = total < data.settings.low_cash_limit;
+  const low = !online && total < data.settings.low_cash_limit;
   const givenOut = data.balances.filter((b) => !b.is_pool).reduce((s, b) => s + b.given - b.returned, 0);
 
   const tabs: { value: View_; label: string }[] = [
@@ -46,7 +50,19 @@ export default function PettyCash() {
     <Screen refreshing={loading} onRefresh={reload}>
       {error && <ErrorBox message={error} />}
 
-      {perms.pcSeeAll ? (
+      {/* two separate ledgers, never added together */}
+      <Chips<PcMode> options={[
+        { value: 'cash', label: `${PC_MODE_LABEL.cash}${data.pendingCash ? ` (${data.pendingCash} to approve)` : ''}` },
+        { value: 'online', label: `${PC_MODE_LABEL.online}${data.pendingOnline ? ` (${data.pendingOnline} to approve)` : ''}` },
+      ]} value={mode} onChange={setMode} />
+
+      {perms.pcSeeAll && online ? (
+        <Card>
+          <Muted>Online advances with staff (not yet spent)</Muted>
+          <Text style={{ fontSize: 28, fontWeight: '700', color: total < 0 ? colors.bad : colors.text }}>{money(total)}</Text>
+          <Muted>Advances sent {money(givenOut)} − approved expenses {money(data.balances.reduce((s, b) => s + b.spent, 0))}</Muted>
+        </Card>
+      ) : perms.pcSeeAll ? (
         <Card style={low ? { backgroundColor: colors.badBg, borderColor: colors.bad } : undefined}>
           {myBal ? (
             <>
@@ -62,20 +78,22 @@ export default function PettyCash() {
         </Card>
       ) : !myBal && perms.pcBooks ? null : (
         <Card>
-          <Muted>Cash with you</Muted>
+          <Muted>{online ? 'Online advance with you' : 'Cash with you'}</Muted>
           <Text style={{ fontSize: 28, fontWeight: '700', color: (myBal?.balance ?? 0) < 0 ? colors.bad : colors.text }}>{money(myBal?.balance ?? 0)}</Text>
           {!!myBal?.pending && <Muted>{money(myBal.pending)} waiting for approval (after approval: {money(myBal.balance - myBal.pending)})</Muted>}
           <Muted>Received {money((myBal?.given ?? 0) - (myBal?.returned ?? 0))} · Approved spends {money(myBal?.spent ?? 0)}</Muted>
         </Card>
       )}
 
-      <Button title="Add expense" icon="add-circle-outline" onPress={() => router.push('/pettycash/entry')} />
-      {perms.pcOwner && (
+      <Button title={online ? 'Add online expense' : 'Add expense'} icon="add-circle-outline" onPress={() => router.push(`/pettycash/entry?mode=${mode}`)} />
+      {perms.pcOwner && (online ? (
+        <Button title="Give online advance" kind="secondary" icon="phone-portrait-outline" onPress={() => router.push('/pettycash/cash?kind=given&mode=online')} />
+      ) : (
         <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <View style={{ flex: 1 }}><Button title="Give cash" kind="secondary" icon="cash-outline" onPress={() => router.push('/pettycash/cash?kind=given')} /></View>
-          <View style={{ flex: 1 }}><Button title="Withdrawal" kind="secondary" icon="business-outline" onPress={() => router.push('/pettycash/cash?kind=withdraw')} /></View>
+          <View style={{ flex: 1 }}><Button title="Give cash" kind="secondary" icon="cash-outline" onPress={() => router.push('/pettycash/cash?kind=given&mode=cash')} /></View>
+          <View style={{ flex: 1 }}><Button title="Withdrawal" kind="secondary" icon="business-outline" onPress={() => router.push('/pettycash/cash?kind=withdraw&mode=cash')} /></View>
         </View>
-      )}
+      ))}
       {perms.pcBooks && <Button title="For Accounts: bills & Excel" kind="secondary" icon="document-text-outline" onPress={() => router.push('/pettycash/books')} />}
 
       {tabs.length > 1 && <Chips<View_> options={tabs} value={tab} onChange={setTab} />}
@@ -89,12 +107,12 @@ export default function PettyCash() {
 
       {tab === 'people' && perms.pcSeeAll && (
         <Section title="Cash with each person">
-          {data.balances.map((b) => <BalanceCard key={b.holder_id} b={b} />)}
+          {data.balances.map((b) => <BalanceCard key={b.holder_id} b={b} mode={mode} />)}
           <Muted>Only approved expenses reduce a balance. Tap a person to see their cash and expenses.</Muted>
         </Section>
       )}
 
-      {tab === 'mine' && perms.pcOwner && <OwnerLedger d={data} me={me} />}
+      {tab === 'mine' && perms.pcOwner && <OwnerLedger d={data} me={me} online={online} />}
 
       {tab === 'mine' && !perms.pcOwner && (
         <Section title="My entries">
@@ -115,9 +133,9 @@ export default function PettyCash() {
   );
 }
 
-function BalanceCard({ b }: { b: PcBalance }) {
+function BalanceCard({ b, mode }: { b: PcBalance; mode: PcMode }) {
   return (
-    <Card onPress={() => router.push(`/pettycash/person?id=${b.holder_id}`)}>
+    <Card onPress={() => router.push(`/pettycash/person?id=${b.holder_id}&mode=${mode}`)}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text, flex: 1 }}>{b.name}{b.is_pool ? ' (main cash)' : ''}</Text>
         <Text style={{ fontSize: 16, fontWeight: '700', color: b.balance < 0 ? colors.bad : colors.text }}>{money(b.balance)}</Text>
@@ -133,32 +151,32 @@ function BalanceCard({ b }: { b: PcBalance }) {
 }
 
 /** Director/CEO: own cash as one list: withdrawals in, cash given out / returned, own expenses, with the balance after each. */
-function OwnerLedger({ d, me }: { d: { mine: PcEntry[]; transfers: PcTransfer[]; withdrawals: PcWithdrawal[] }; me: string }) {
+function OwnerLedger({ d, me, online }: { d: { mine: PcEntry[]; transfers: PcTransfer[]; withdrawals: PcWithdrawal[] }; me: string; online: boolean }) {
   type Line = { key: string; on: string; at: string; title: string; sub: string; amt: number; entry?: PcEntry; tone?: 'in' | 'out' | 'pending' };
   const lines: Line[] = [
     ...d.withdrawals.map((w) => ({ key: 'w' + w.id, on: w.withdrawn_on, at: w.created_at, title: 'Withdrawn from company', sub: [w.reference, w.note].filter(Boolean).join(' · '), amt: w.amount, tone: 'in' as const })),
     ...d.transfers.map((t) => t.kind === 'given'
-      ? { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `Cash given to ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: -t.amount, tone: 'out' as const }
-      : { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `Cash returned by ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: t.amount, tone: 'in' as const }),
+      ? { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `${online ? 'Online advance to' : 'Cash given to'} ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: -t.amount, tone: 'out' as const }
+      : { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `${online ? 'Advance returned by' : 'Cash returned by'} ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: t.amount, tone: 'in' as const }),
     ...d.mine.filter((e) => e.holder_id === me && e.status !== 'rejected').map((e) => ({
       key: 'e' + e.id, on: e.spent_on, at: e.created_at, title: e.paid_to || 'Expense', sub: [e.bill_no ? `Bill ${e.bill_no}` : '', e.description].filter(Boolean).join(' · '),
-      amt: e.status === 'approved' ? -e.amount : 0, entry: e, tone: e.status === 'approved' ? 'out' as const : 'pending' as const })),
+      amt: e.status === 'approved' && !online ? -e.amount : 0, entry: e, tone: e.status === 'approved' ? 'out' as const : 'pending' as const })),
   ].sort((a, b) => a.on.localeCompare(b.on) || a.at.localeCompare(b.at));
   let run = 0;
   const withBal = lines.map((l) => { run += l.amt; return { ...l, bal: run }; }).reverse();
-  if (!withBal.length) return <Empty text="Nothing yet. Record a withdrawal to start." />;
+  if (!withBal.length) return <Empty text={online ? 'No online advances yet.' : 'Nothing yet. Record a withdrawal to start.'} />;
   return (
-    <Section title="My cash: in and out">
+    <Section title={online ? 'Online advances sent (total so far)' : 'My cash: in and out'}>
       {withBal.map((l) => (
         <Card key={l.key} onPress={l.entry ? () => router.push(`/pettycash/${l.entry!.id}`) : undefined}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={1}>{l.title}</Text>
             <Text style={{ fontSize: 15, fontWeight: '700', color: l.tone === 'in' ? colors.good : l.tone === 'pending' ? colors.warn : colors.bad }}>
-              {l.tone === 'pending' ? money(l.entry!.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
+              {l.tone === 'pending' ? money(l.entry!.amount) : l.entry ? '− ' + money(l.entry.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
             </Text>
           </View>
           <Muted>{date(l.on)}{l.sub ? ` · ${l.sub}` : ''}{l.tone === 'pending' ? ' · waiting for approval' : ''}</Muted>
-          <Muted>Balance after: {money(l.bal)}</Muted>
+          <Muted>{online ? 'Total after' : 'Balance after'}: {money(online ? -l.bal : l.bal)}</Muted>
         </Card>
       ))}
     </Section>

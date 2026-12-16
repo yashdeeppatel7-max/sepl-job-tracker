@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps, ReactNode } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, Image, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { brand, colors, radius, space } from '../theme';
@@ -192,6 +192,28 @@ export function BrandTitle() {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Image source={require('../../assets/logo-tile.png')} style={{ width: 30, height: 30 }} accessibilityLabel="SEPL logo" />
       <Text style={{ color: '#fff', fontSize: 17, fontWeight: '700' }}>{brand.name}</Text>
+    </View>
+  );
+}
+
+/** Date box with a calendar picker (the phone's own date wheel on iPhone/Android browsers).
+ *  value / onChange use the app's 31.12.2026 format. */
+export function DateField({ label, value, onChange, editable = true }: { label: string; value: string; onChange: (v: string) => void; editable?: boolean }) {
+  if (Platform.OS !== 'web') return <Field label={label} value={value} onChangeText={onChange} placeholder="31.12.2026" editable={editable} />;
+  const m = value.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={s.fieldLabel}>{label}</Text>
+      {/* a real browser date input: tapping it opens the calendar */}
+      <input
+        type="date"
+        value={iso}
+        disabled={!editable}
+        onChange={(e) => { const v = e.currentTarget.value; if (v) { const [y, mo, d] = v.split('-'); onChange(`${d}.${mo}.${y}`); } }}
+        style={{ backgroundColor: colors.surface, border: `1px solid ${colors.border}`, borderRadius: radius.sm, padding: '10px 12px',
+          fontSize: 16, color: colors.text, fontFamily: 'inherit', width: '100%', boxSizing: 'border-box', minHeight: 44 }}
+      />
     </View>
   );
 }

@@ -559,6 +559,23 @@ insert into pg_temp.results values ('PC: Accounts sees approved bills but no bal
   and (select count(*) from public.pc_balances()) = 0);
 reset role;
 
+
+-- ---------- Online advances (0029) are a separate ledger ----------
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+insert into pc_transfers (holder_id, amount, mode) values ('00000000-0000-0000-0000-000000000005', 8000, 'online');
+reset role;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000005'; set role authenticated;
+insert into pc_entries (amount, paid_to, description, mode) values (1500, 'Online vendor', 'Spares', 'online');
+reset role;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+update pc_entries set status = 'approved' where paid_to = 'Online vendor';
+insert into pg_temp.results values ('PC: online advance has its own balance, cash untouched',
+  (select balance from public.pc_balances('online') where holder_id = '00000000-0000-0000-0000-000000000005') = 6500
+  and (select balance from public.pc_balances('cash') where holder_id = '00000000-0000-0000-0000-000000000005') = 5000
+  and (select balance from public.pc_balances() where holder_id = '00000000-0000-0000-0000-000000000005') = 5000
+  and not exists (select 1 from public.pc_balances('online') where is_pool));
+reset role;
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed
