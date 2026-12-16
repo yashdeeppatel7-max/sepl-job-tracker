@@ -57,34 +57,69 @@ function movedText(items) {
 }
 
 // ---------- daily ----------
-// Work moved, POs ready for despatch (RFD) and items despatched. No money in this email.
-const itemNames = (items) => items.length > 4 ? plural(items.length, 'item')
-  : items.map((i) => `${short(i.item, 30)}${i.qty && Number(i.qty) !== 1 ? ` ×${Number(i.qty)}` : ''}`).join(', ');
+// At a glance: three totals, then one short table each for work moved, POs ready for despatch (RFD)
+// and despatches. No money in this email.
+
+// "PIN BUSH FOR COUPLING:PN:2 20..." -> "Pin bush for coupling"; "SHAFT,TOP;PN:217..." -> "Shaft top"
+function itemName(raw) {
+  let s = String(raw ?? '').split(/\s*(?:\bP\s*\/?\s*N\b\s*[:.\-]?|\bDRG\b|\bPART NO\b|;|\(|\[)/i)[0];
+  const comma = s.indexOf(',');
+  if (comma >= 10) s = s.slice(0, comma);
+  s = s.replace(/[,:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) s = String(raw ?? '').trim();
+  s = s.split(' ').map((w) => (/\d/.test(w) ? w : w.toLowerCase())).join(' ').replace(/^[a-z]/, (c) => c.toUpperCase());
+  return short(s, 34);
+}
+// distinct short names with counts: "Top intermediate shaft ×2, Bottom intermediate shaft"
+function itemList(items, max = 3) {
+  const m = new Map();
+  for (const it of items) { const n = itemName(it.item); m.set(n, (m.get(n) || 0) + 1); }
+  const parts = [...m].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n));
+  return parts.length > max ? `${parts.slice(0, max).join(', ')} +${parts.length - max} more` : parts.join(', ');
+}
 
 function daily(d) {
-  const sinceText = Date.parse(d.today) - Date.parse(d.since) > 86400000 ? `since ${day(d.since)}` : `yesterday (${day(d.since)})`;
-  const B = [{ p: `Work moved ${sinceText}, POs ready for despatch, and what was despatched.` }];
+  const window = Date.parse(d.today) - Date.parse(d.since) > 86400000 ? `since ${day(d.since)}` : `yesterday, ${day(d.since)}`;
 
-  const itemCount = d.moves.reduce((n, m) => n + m.items.length, 0);
-  if (d.moves.length) section(B, `Work moved: ${plural(d.moves.length, 'PO')}, ${plural(itemCount, 'item')}`, d.moves,
-    (m) => `<b>${esc(po(m))}</b>: ${esc(movedText(m.items))}`, BLUE);
-  else B.push({ title: 'Work moved', color: BLUE, rows: ['No stage updates were entered in the app.'], more: 0 });
-
+  // work moved: one row per PO and stage reached
+  const moved = [];
+  for (const m of d.moves) {
+    const groups = new Map();
+    for (const it of m.items) {
+      const key = `${it.stage}|${it.status}`;
+      if (!groups.has(key)) groups.set(key, { stage: it.stage, status: it.status, by: new Set(), items: [] });
+      const g = groups.get(key); g.items.push(it); if (it.by) g.by.add(it.by.split(' ')[0]);
+    }
+    for (const g of groups.values()) moved.push({ job: m.job, cust: m.cust, items: g.items,
+      stage: g.stage + (g.status === 'in_progress' ? ' (started)' : g.status === 'skipped' ? ' (skipped)' : ''), by: [...g.by].join(', ') });
+  }
+  const movedItems = d.moves.reduce((n, m) => n + m.items.length, 0);
   const rfdItems = d.rfd.reduce((n, m) => n + m.items.length, 0);
-  if (d.rfd.length) section(B, `Ready for despatch (RFD): ${plural(d.rfd.length, 'PO')}, ${plural(rfdItems, 'item')}`, d.rfd, (m) => {
-    const part = m.items.some((i) => i.part) ? ' (part despatched)' : '';
-    return `<b>${esc(po(m))}</b>: ${esc(itemNames(m.items))}${part}${m.days > 0 ? ` · ready ${plural(m.days, 'day')}` : ' · ready since today'}`;
-  }, ORANGE);
-  else B.push({ title: 'Ready for despatch (RFD)', color: ORANGE, rows: ['No PO is waiting for despatch.'], more: 0 });
-
   const despItems = d.despatches.reduce((n, m) => n + m.items.length, 0);
-  if (d.despatches.length) section(B, `Despatched: ${plural(d.despatches.length, 'PO')}, ${plural(despItems, 'item')}`, d.despatches, (m) => {
-    const part = m.items.filter((i) => i.part).length;
-    return `<b>${esc(po(m))}</b>: ${esc(itemNames(m.items))}${part ? ` (${part === m.items.length ? 'part' : part + ' part'})` : ''}`;
-  }, BLUE);
-  else B.push({ title: 'Despatched', color: BLUE, rows: ['Nothing was despatched.'], more: 0 });
 
-  const subject = `SEPL daily update, ${day(d.today)}: ${plural(d.moves.length, 'PO')} moved, ${d.rfd.length} RFD, ${d.despatches.length} despatched`;
+  const B = [];
+  B.push({ tiles: [
+    { n: d.moves.length, label: d.moves.length === 1 ? 'PO moved' : 'POs moved', sub: plural(movedItems, 'item'), color: BLUE },
+    { n: d.rfd.length, label: d.rfd.length === 1 ? 'PO ready (RFD)' : 'POs ready (RFD)', sub: plural(rfdItems, 'item'), color: ORANGE },
+    { n: d.despatches.length, label: d.despatches.length === 1 ? 'PO despatched' : 'POs despatched', sub: plural(despItems, 'item'), color: '#2E7D32' }] });
+
+  B.push({ table: true, title: `Work moved ${window}`, color: BLUE, cols: ['PO', 'Items', 'Now at'],
+    rows: moved.map((r) => [`<b>${esc(r.job)}</b><br><span style="color:#666;font-size:12px">${esc(r.cust)}</span>`,
+      esc(itemList(r.items)), `${esc(r.stage)}${r.by ? `<br><span style="color:#666;font-size:12px">${esc(r.by)}</span>` : ''}`]),
+    empty: 'No stage updates were entered.' });
+
+  B.push({ table: true, title: 'Ready for despatch (RFD)', color: ORANGE, cols: ['PO', 'Items waiting', 'Ready'],
+    rows: d.rfd.map((r) => [`<b>${esc(r.job)}</b><br><span style="color:#666;font-size:12px">${esc(r.cust)}</span>`,
+      esc(itemList(r.items)) + (r.items.some((i) => i.part) ? ' <span style="color:#666">(part sent)</span>' : ''),
+      r.days > 0 ? plural(r.days, 'day') : 'today']),
+    empty: 'No PO is waiting for despatch.' });
+
+  B.push({ table: true, title: `Despatched ${window}`, color: '#2E7D32', cols: ['PO', 'Items'],
+    rows: d.despatches.map((r) => [`<b>${esc(r.job)}</b><br><span style="color:#666;font-size:12px">${esc(r.cust)}</span>`,
+      esc(itemList(r.items, 4)) + (r.items.some((i) => i.part) ? ' <span style="color:#666">(part)</span>' : '')]),
+    empty: 'Nothing was despatched.' });
+
+  const subject = `SEPL daily, ${day(d.today)}: ${d.moves.length} moved · ${d.rfd.length} RFD · ${d.despatches.length} despatched`;
   return { subject, title: `Daily update · ${day(d.today)}`, blocks: B };
 }
 
@@ -118,28 +153,45 @@ function weekly(w) {
 
 // ---------- render ----------
 function html(r) {
-  const body = r.blocks.map((b) => b.p
-    ? `<p style="margin:14px 0">${b.p}</p>`
-    : `<h3 style="margin:22px 0 6px;font-size:15px;color:${b.color};border-bottom:2px solid ${b.color};padding-bottom:4px">${esc(b.title)}</h3>
-       <ul style="margin:0;padding-left:20px">${b.rows.map((x) => `<li style="margin:4px 0">${x}</li>`).join('')}</ul>
-       ${b.more ? `<p style="margin:4px 0;color:#666">…and ${b.more} more in the app</p>` : ''}`).join('\n');
+  const cell = 'padding:7px 8px;border-bottom:1px solid #eceef1;vertical-align:top';
+  const body = r.blocks.map((b) => {
+    if (b.p) return `<p style="margin:14px 0">${b.p}</p>`;
+    if (b.tiles) return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:16px 0 4px;border-collapse:separate;border-spacing:6px 0"><tr>${
+      b.tiles.map((t) => `<td width="${Math.floor(100 / b.tiles.length)}%" style="background:#f6f7f9;border-top:4px solid ${t.color};border-radius:6px;padding:10px 8px;text-align:center">
+        <div style="font-size:28px;font-weight:bold;color:${t.color};line-height:1.1">${t.n}</div>
+        <div style="font-size:12px;font-weight:bold;color:#1d1d1f">${esc(t.label)}</div>
+        <div style="font-size:12px;color:#666">${esc(t.sub)}</div></td>`).join('')}</tr></table>`;
+    const head = `<h3 style="margin:22px 0 6px;font-size:15px;color:${b.color}">${esc(b.title)}</h3>`;
+    if (b.table) {
+      if (!b.rows.length) return head + `<p style="margin:0;color:#666">${esc(b.empty)}</p>`;
+      return head + `<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;border-top:2px solid ${b.color}">
+        <tr>${b.cols.map((c) => `<th align="left" style="${cell};background:#f6f7f9;font-size:12px;color:#444">${esc(c)}</th>`).join('')}</tr>
+        ${b.rows.map((row) => `<tr>${row.map((x, i) => `<td style="${cell}${i === 0 ? ';white-space:nowrap' : ''}">${x}</td>`).join('')}</tr>`).join('')}</table>`;
+    }
+    return head.replace('<h3 style="', `<h3 style="border-bottom:2px solid ${b.color};padding-bottom:4px;`) +
+      `<ul style="margin:0;padding-left:20px">${b.rows.map((x) => `<li style="margin:4px 0">${x}</li>`).join('')}</ul>
+       ${b.more ? `<p style="margin:4px 0;color:#666">…and ${b.more} more in the app</p>` : ''}`;
+  }).join('\n');
   return `<!doctype html><html><body style="margin:0;background:#f4f5f7">
-<div style="max-width:640px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#1d1d1f;background:#fff">
-  <div style="background:${BLUE};color:#fff;padding:16px 20px;border-bottom:4px solid ${ORANGE}">
+<div style="max-width:640px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.4;color:#1d1d1f;background:#fff">
+  <div style="background:${BLUE};color:#fff;padding:14px 20px;border-bottom:4px solid ${ORANGE}">
     <div style="font-size:18px;font-weight:bold">SEPL PO Status</div>
     <div style="font-size:14px;opacity:.9">${esc(r.title)}</div>
   </div>
-  <div style="padding:4px 20px 20px">${body}
+  <div style="padding:4px 14px 20px">${body}
     <p style="margin:24px 0 0"><a href="${APP_URL}" style="background:${ORANGE};color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;display:inline-block">Open the app</a></p>
   </div>
 </div></body></html>`;
 }
 function text(r) {
-  const strip = (s) => String(s).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+  const strip = (s) => String(s).replace(/<br>/g, ' · ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
   const L = [r.title, ''];
   for (const b of r.blocks) {
     if (b.p) { L.push(strip(b.p), ''); continue; }
-    L.push(strip(b.title), ...b.rows.map((x) => '- ' + strip(x)));
+    if (b.tiles) { L.push(b.tiles.map((t) => `${t.n} ${t.label} (${t.sub})`).join(' | '), ''); continue; }
+    L.push(strip(b.title));
+    if (b.table && !b.rows.length) L.push('- ' + b.empty);
+    else L.push(...b.rows.map((x) => '- ' + (Array.isArray(x) ? x.map(strip).join(' | ') : strip(x))));
     if (b.more) L.push(`  …and ${b.more} more in the app`);
     L.push('');
   }
