@@ -3,13 +3,15 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chips, ErrorBox, Field, Loading, Muted, Pill, Row, Screen, Section, Title, Toggle } from '../../components/ui';
 import {
-  getJob, getJobFinance, getStages, invoicePill, listJobReps, REP_C_ANANT, setJobRep, isCancelStage, itemStageText, JOB_STATUS_LABEL, updateJob, type JobStatus,
+  getJob, getJobFinance, getStages, invoicePill, listJobReps, REP_C_ANANT, setJobRep, isCancelStage, itemStageText, JOB_STATUS_LABEL, updateJob, type JobStatus, type Stage,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { date, money, parseUserDate, toUserDate } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 import { notify } from '../../lib/notify';
+import { Ionicons } from '@expo/vector-icons';
+import { BulkStageUpdate } from '../../components/BulkStageUpdate';
 
 const EDITABLE_STATUS: { value: JobStatus; label: string }[] = [
   { value: 'enquiry', label: 'Enquiry' },
@@ -26,6 +28,8 @@ export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { perms } = useAuth();
   const [editing, setEditing] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const { data, error, loading, reload } = useQuery(async () => {
     const [{ job, items }, stages] = await Promise.all([getJob(id), getStages()]);
     const fin = perms.seeMoney ? await getJobFinance(id, items.map((i) => i.id)) : null;
@@ -40,6 +44,13 @@ export default function JobDetail() {
   const taxable = fin ? Object.values(fin.prices).reduce((s, p) => s + (p.taxable_value ?? 0), 0) : null;
   const invoiced = fin ? fin.invoices.reduce((s, i) => s + (i.amount ?? 0), 0) : null;
   const received = fin ? fin.invoices.reduce((s, i) => s + i.paid_amount, 0) : null;
+  // Select several items and give them the same stage update
+  const mayUpdate = (st: Stage) =>
+    st.owner === 'production' ? perms.updateProductionStages : st.owner === 'mgmt' ? perms.manageJobs : perms.updateFinanceStages;
+  const canBulk = perms.updateProductionStages || perms.updateFinanceStages;
+  const canPick = (it: (typeof items)[number]) => !isCancelStage(it.current_stage);
+  const selectable = items.filter(canPick);
+  const toggle = (itemId: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(itemId)) n.delete(itemId); else n.add(itemId); return n; });
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
@@ -76,13 +87,29 @@ export default function JobDetail() {
         </Section>
       )}
 
-      <Section title={`Items (${items.length})`}>
+      <Section title={`Items (${items.length})`} right={canBulk && items.length > 1 ? (
+        <Text style={{ color: colors.info, fontWeight: '600' }} onPress={() => { setSelecting(!selecting); setPicked(new Set()); }}>
+          {selecting ? 'Done' : 'Select items'}
+        </Text>
+      ) : undefined}>
+        {selecting && (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Muted>{picked.size} selected. Tick items, then fill the update below.</Muted>
+            <Text style={{ color: colors.info, fontWeight: '600' }} onPress={() => setPicked(picked.size === selectable.length ? new Set() : new Set(selectable.map((i) => i.id)))}>
+              {picked.size === selectable.length ? 'Clear' : 'Select all'}
+            </Text>
+          </View>
+        )}
         {items.map((it) => {
           const price = fin?.prices[it.id];
           const done = ['despatched', 'documents_sent', 'payment_received'].includes(it.current_stage ?? '') && !(it.current_stage === 'despatched' && it.current_status === 'in_progress');
           return (
-            <Card key={it.id} onPress={() => router.push(`/item/${it.id}`)}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{it.line_no}. {it.description}</Text>
+            <Card key={it.id} onPress={() => (selecting ? (canPick(it) && toggle(it.id)) : router.push(`/item/${it.id}`))}
+              style={selecting && picked.has(it.id) ? { borderColor: colors.primary, borderWidth: 2 } : selecting && !canPick(it) ? { opacity: 0.5 } : undefined}>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+                {selecting && <Ionicons name={picked.has(it.id) ? 'checkbox' : 'square-outline'} size={22} color={canPick(it) ? colors.primary : colors.textFaint} />}
+                <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }}>{it.line_no}. {it.description}</Text>
+              </View>
               <Muted>Code {it.item_code ?? '–'}  ·  Qty {it.qty} {it.unit}</Muted>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
                 <Pill label={itemStageText(stages, it.current_stage, it.current_status)} tone={isCancelStage(it.current_stage) ? 'bad' : done ? 'good' : it.current_stage ? 'info' : 'neutral'} />
@@ -92,6 +119,11 @@ export default function JobDetail() {
             </Card>
           );
         })}
+        {selecting && (
+          <BulkStageUpdate items={items.filter((i) => picked.has(i.id))} stages={stages} tpiRequired={job.tpi_required} mayUpdate={mayUpdate}
+            onCancel={() => { setSelecting(false); setPicked(new Set()); }}
+            onDone={() => { setSelecting(false); setPicked(new Set()); reload(); }} />
+        )}
       </Section>
 
       {fin && (
