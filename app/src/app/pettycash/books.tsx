@@ -5,7 +5,7 @@ import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Row, Screen, Sect
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { exportForAccounts, listEntries, listWithdrawals, setPosted, type PcEntry } from '../../lib/pettyCash';
+import { exportForAccounts, listEntries, listWithdrawals, PC_MODE_LABEL, setPosted, type PcEntry, type PcMode } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
@@ -18,11 +18,12 @@ const dayBefore = (iso: string) => { const d = new Date(iso + 'T00:00:00Z'); d.s
 export default function Books() {
   const { perms } = useAuth();
   const [pick, setPick] = useState<string>(NOT_POSTED);
+  const [mode, setMode] = useState<PcMode>('cash');
   const [busy, setBusy] = useState<string | null>(null);
   const { data, error, loading, reload } = useQuery(async () => {
-    const [entries, withdrawals] = await Promise.all([listEntries({ status: 'approved' }), listWithdrawals()]);
+    const [entries, withdrawals] = await Promise.all([listEntries({ status: 'approved', mode }), listWithdrawals(mode)]);
     return { entries, withdrawals };
-  });
+  }, [mode]);
 
   // Each withdrawal starts a period that runs until the day before the next one.
   const periods = useMemo(() => {
@@ -41,7 +42,7 @@ export default function Books() {
   shown.forEach((e) => byPerson.set(e.holder_name ?? '–', (byPerson.get(e.holder_name ?? '–') ?? 0) + e.amount));
   const total = shown.reduce((s, e) => s + e.amount, 0);
   const unposted = shown.filter((e) => !e.posted);
-  const title = pick === NOT_POSTED ? 'not posted' : pick === ALL ? 'all' : period ? `${period.from}${period.to ? ' to ' + period.to : ' onwards'}` : '';
+  const title = (mode === 'online' ? 'online advances ' : '') + (pick === NOT_POSTED ? 'not posted' : pick === ALL ? 'all' : period ? `${period.from}${period.to ? ' to ' + period.to : ' onwards'}` : '');
 
   const options = [
     { value: NOT_POSTED, label: `Not posted yet (${data.entries.filter((e) => !e.posted).length})` },
@@ -51,6 +52,7 @@ export default function Books() {
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
+      <Chips<PcMode> options={[{ value: 'cash', label: PC_MODE_LABEL.cash }, { value: 'online', label: PC_MODE_LABEL.online }]} value={mode} onChange={(m) => { setMode(m); setPick(NOT_POSTED); }} />
       <Chips options={options} value={pick} onChange={setPick} />
       {period && (
         <Card>

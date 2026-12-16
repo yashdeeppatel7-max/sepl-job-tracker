@@ -1,17 +1,17 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, Text, View } from 'react-native';
-import { Button, Card, Chips, ErrorBox, Field, Loading, Muted, Screen } from '../../components/ui';
+import { Button, Card, DateField, Chips, ErrorBox, Field, Loading, Muted, Screen } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { parseNumber, parseUserDate, todayIso, toUserDate } from '../../lib/format';
 import { notify } from '../../lib/notify';
-import { billUrl, createEntry, getEntry, listPayees, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
+import { type PcMode, billUrl, createEntry, getEntry, listPayees, listPeople, pickPhoto, updateEntry, uploadBill } from '../../lib/pettyCash';
 import { useQuery } from '../../lib/useQuery';
 import { colors } from '../../theme';
 
 /** Add or edit an expense. ?id= edits; the Director/CEO may also add for someone else (?holder=). */
 export default function EntryForm() {
-  const { id, holder } = useLocalSearchParams<{ id?: string; holder?: string }>();
+  const { id, holder, mode: m } = useLocalSearchParams<{ id?: string; holder?: string; mode?: PcMode }>();
   const { perms, session } = useAuth();
   const me = session?.user.id ?? '';
   const { data, error } = useQuery(async () => {
@@ -27,6 +27,7 @@ export default function EntryForm() {
   }, [id]);
 
   const [who, setWho] = useState<string>(holder || me);
+  const [mode, setMode] = useState<PcMode>(m === 'online' ? 'online' : 'cash');
   const [on, setOn] = useState(toUserDate(todayIso()));
   const [amount, setAmount] = useState('');
   const [paidTo, setPaidTo] = useState('');
@@ -42,7 +43,7 @@ export default function EntryForm() {
     if (!data || loaded) return;
     const e = data.entry;
     if (e) {
-      setWho(e.holder_id); setOn(toUserDate(e.spent_on)); setAmount(String(e.amount)); setPaidTo(e.paid_to);
+      setWho(e.holder_id); setMode(e.mode ?? 'cash'); setOn(toUserDate(e.spent_on)); setAmount(String(e.amount)); setPaidTo(e.paid_to);
       setBillNo(e.bill_no ?? ''); setDesc(e.description ?? ''); setBillPath(e.bill_path);
       if (e.bill_path) billUrl(e.bill_path).then(setPreview);
     }
@@ -67,7 +68,7 @@ export default function EntryForm() {
     try {
       let path = billPath;
       if (photo) path = await uploadBill(who, photo);
-      const fields = { spent_on: d, amount: a, paid_to: paidTo.trim(), bill_no: billNo.trim() || null, description: desc.trim(), bill_path: path };
+      const fields = { mode, spent_on: d, amount: a, paid_to: paidTo.trim(), bill_no: billNo.trim() || null, description: desc.trim(), bill_path: path };
       if (id) await updateEntry(id, fields);
       else await createEntry({ ...fields, holder_id: who });
       if (!id && !perms.pcOwner) notify('Saved', 'Sent to the Director for approval.');
@@ -93,8 +94,10 @@ export default function EntryForm() {
             <Chips options={data.people} value={who} onChange={setWho} />
           </>
         )}
+        <Muted>Paid from</Muted>
+        <Chips<PcMode> options={[{ value: 'cash', label: 'Petty cash' }, { value: 'online', label: 'Online advance' }]} value={mode} onChange={locked ? () => {} : setMode} />
         <Field label="Bill no. (leave blank if no bill)" value={billNo} onChangeText={setBillNo} placeholder="e.g. 4471" autoCapitalize="characters" editable={!locked} />
-        <Field label="Bill date" value={on} onChangeText={setOn} placeholder="31.12.2026" editable={!locked} />
+        <DateField label="Bill date" value={on} onChange={setOn} editable={!locked} />
         <Field label="Paid to (company / person)" value={paidTo} onChangeText={setPaidTo} placeholder="e.g. Shree Hardware" editable={!locked} />
         <Field label="Description (what for)" value={desc} onChangeText={setDesc} placeholder="e.g. Bolts, nuts, cutting wheel" multiline editable={!locked} />
         <Field label="Amount (₹)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="e.g. 1250" editable={!locked} />

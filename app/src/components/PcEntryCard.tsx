@@ -29,6 +29,7 @@ export function EntryCard({ e, showName, approve, onDone }: { e: PcEntry; showNa
       {e.description ? <Muted>{e.description}</Muted> : null}
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Pill label={pcStatusText(e)} tone={pcStatusTone(e)} />
+        {e.mode === 'online' && <Pill label="Online" tone="info" />}
         {e.status === 'rejected' && e.reject_reason ? <Muted style={{ color: colors.bad, flex: 1 }}>{e.reject_reason}</Muted> : null}
       </View>
       {approve && e.status === 'pending' && (
