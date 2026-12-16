@@ -576,6 +576,15 @@ insert into pg_temp.results values ('PC: online advance has its own balance, cas
   and not exists (select 1 from public.pc_balances('online') where is_pool));
 reset role;
 
+
+-- ---------- Online: the Director's own advance and expenses (0030) ----------
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+insert into pc_transfers (holder_id, amount, mode) values ('00000000-0000-0000-0000-000000000001', 61589, 'online');
+insert into pc_entries (amount, paid_to, description, mode) values (12598, 'Diesel & dinner', 'Fuel', 'online');
+insert into pg_temp.results values ('PC online: Director advance 61589 - expense 12598 = 48991',
+  (select balance from public.pc_balances('online') where holder_id = '00000000-0000-0000-0000-000000000001') = 48991);
+reset role;
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed

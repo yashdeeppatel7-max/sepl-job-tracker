@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chips, Empty, ErrorBox, Loading, Muted, Row, Screen, Section } from '../../components/ui';
 import { EntryCard } from '../../components/PcEntryCard';
+import { holderLines, LedgerList, poolLines } from '../../components/PcLedger';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
 import { getSettings, listBalances, listEntries, listTransfers, listWithdrawals, PC_MODE_LABEL, type PcBalance, type PcEntry, type PcMode, type PcTransfer, type PcWithdrawal } from '../../lib/pettyCash';
@@ -24,7 +25,8 @@ export default function PettyCash() {
       listEntries({ mode, holder: me, limit: 200 }),
       perms.pcSeeAll ? listEntries({ status: 'pending' }) : Promise.resolve([] as PcEntry[]),
       perms.pcSeeAll ? listEntries({ mode, limit: 150 }) : Promise.resolve([] as PcEntry[]),
-      perms.pcOwner ? listTransfers(undefined, mode) : Promise.resolve([] as PcTransfer[]),
+      // owner + cash: every cash hand-out (main cash ledger); everyone else: what they received
+      perms.pcOwner && mode === 'cash' ? listTransfers(undefined, 'cash') : listTransfers(me, mode),
       perms.pcOwner && mode === 'cash' ? listWithdrawals('cash') : Promise.resolve([] as PcWithdrawal[]),
     ]);
     const pendingIn = (m: PcMode) => allPending.filter((e) => (e.mode ?? 'cash') === m).length;
@@ -56,11 +58,13 @@ export default function PettyCash() {
         { value: 'online', label: `${PC_MODE_LABEL.online}${data.pendingOnline ? ` (${data.pendingOnline} to approve)` : ''}` },
       ]} value={mode} onChange={setMode} />
 
-      {perms.pcSeeAll && online ? (
+      {online ? (
         <Card>
-          <Muted>Online advances with staff (not yet spent)</Muted>
-          <Text style={{ fontSize: 28, fontWeight: '700', color: total < 0 ? colors.bad : colors.text }}>{money(total)}</Text>
-          <Muted>Advances sent {money(givenOut)} − approved expenses {money(data.balances.reduce((s, b) => s + b.spent, 0))}</Muted>
+          <Muted>Your online advance balance</Muted>
+          <Text style={{ fontSize: 28, fontWeight: '700', color: (myBal?.balance ?? 0) < 0 ? colors.bad : colors.text }}>{money(myBal?.balance ?? 0)}</Text>
+          <Muted>Advance received {money((myBal?.given ?? 0) - (myBal?.returned ?? 0))} − your approved expenses {money(myBal?.spent ?? 0)}</Muted>
+          {!!myBal?.pending && <Muted>{money(myBal.pending)} waiting for approval</Muted>}
+          {perms.pcSeeAll && <Muted>Everyone's online advances are under Balances.</Muted>}
         </Card>
       ) : perms.pcSeeAll ? (
         <Card style={low ? { backgroundColor: colors.badBg, borderColor: colors.bad } : undefined}>
@@ -112,14 +116,10 @@ export default function PettyCash() {
         </Section>
       )}
 
-      {tab === 'mine' && perms.pcOwner && <OwnerLedger d={data} me={me} online={online} />}
-
-      {tab === 'mine' && !perms.pcOwner && (
-        <Section title="My entries">
-          {data.mine.length === 0 ? <Empty text="No expenses yet. Tap Add expense." /> :
-            data.mine.map((e) => <EntryCard key={e.id} e={e} />)}
-        </Section>
-      )}
+      {tab === 'mine' && (perms.pcOwner && !online
+        ? <LedgerList title="My cash: in and out" lines={poolLines(data.withdrawals, data.transfers, data.mine)} empty="Nothing yet. Record a withdrawal to start." />
+        : <LedgerList title={online ? 'My online advance: in and out' : 'My cash: in and out'} lines={holderLines(data.transfers, data.mine, online)}
+            empty={online ? 'No online advance yet.' : 'No cash or expenses yet.'} />)}
 
       {tab === 'all' && perms.pcSeeAll && (
         <Section title="Latest entries">
@@ -147,46 +147,5 @@ function BalanceCard({ b, mode }: { b: PcBalance; mode: PcMode }) {
       </Muted>
       {b.last_entry && <Muted>Last expense {date(b.last_entry)}</Muted>}
     </Card>
-  );
-}
-
-/** Director/CEO: own cash as one list: withdrawals in, cash given out / returned, own expenses, with the balance after each. */
-function OwnerLedger({ d, me, online }: { d: { mine: PcEntry[]; transfers: PcTransfer[]; withdrawals: PcWithdrawal[] }; me: string; online: boolean }) {
-  type Line = { key: string; on: string; at: string; title: string; sub: string; amt: number; entry?: PcEntry; tone?: 'in' | 'out' | 'pending' };
-  const lines: Line[] = [
-    ...d.withdrawals.map((w) => ({ key: 'w' + w.id, on: w.withdrawn_on, at: w.created_at, title: 'Withdrawn from company', sub: [w.reference, w.note].filter(Boolean).join(' · '), amt: w.amount, tone: 'in' as const })),
-    ...d.transfers.map((t) => t.kind === 'given'
-      ? { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `${online ? 'Online advance to' : 'Cash given to'} ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: -t.amount, tone: 'out' as const }
-      : { key: 't' + t.id, on: t.given_on, at: t.created_at, title: `${online ? 'Advance returned by' : 'Cash returned by'} ${t.holder_name ?? ''}`, sub: t.note ?? '', amt: t.amount, tone: 'in' as const }),
-    ...d.mine.filter((e) => e.holder_id === me && e.status !== 'rejected').map((e) => ({
-      key: 'e' + e.id, on: e.spent_on, at: e.created_at, title: e.paid_to || 'Expense', sub: [e.bill_no ? `Bill ${e.bill_no}` : '', e.description].filter(Boolean).join(' · '),
-      amt: e.status === 'approved' && !online ? -e.amount : 0, entry: e, tone: e.status === 'approved' ? 'out' as const : 'pending' as const })),
-  ].sort((a, b) => a.on.localeCompare(b.on) || a.at.localeCompare(b.at));
-  let run = 0;
-  const withBal = lines.map((l) => { run += l.amt; return { ...l, bal: run }; }).reverse();
-  if (!withBal.length) return <Empty text={online ? 'No online advances yet.' : 'Nothing yet. Record a withdrawal to start.'} />;
-  return (
-    <Section title={online ? 'Online advances sent (total so far)' : 'My cash: in and out'}>
-      {withBal.map((l) => (
-        <Card key={l.key} onPress={l.entry ? () => router.push(`/pettycash/${l.entry!.id}`) : undefined}>
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-            {/* balance after this line, on the left */}
-            <View style={{ width: 118, paddingRight: 10, borderRightWidth: 1, borderRightColor: colors.border }}>
-              <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '600', textTransform: 'uppercase' }}>{online ? 'Total sent' : 'Balance'}</Text>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: !online && l.bal < 0 ? colors.bad : colors.primary }}>{money(online ? -l.bal : l.bal)}</Text>
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text, flex: 1 }} numberOfLines={2}>{l.title}</Text>
-                <Text style={{ fontSize: 15, fontWeight: '700', color: l.tone === 'in' ? colors.good : l.tone === 'pending' ? colors.warn : colors.bad }}>
-                  {l.tone === 'pending' ? money(l.entry!.amount) : l.entry ? '− ' + money(l.entry.amount) : (l.amt >= 0 ? '+ ' : '− ') + money(Math.abs(l.amt))}
-                </Text>
-              </View>
-              <Muted>{date(l.on)}{l.sub ? ` · ${l.sub}` : ''}{l.tone === 'pending' ? ' · waiting for approval' : ''}</Muted>
-            </View>
-          </View>
-        </Card>
-      ))}
-    </Section>
   );
 }

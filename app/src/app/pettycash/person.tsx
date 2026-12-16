@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Text, View } from 'react-native';
 import { EntryCard } from '../../components/PcEntryCard';
+import { holderLines, LedgerList } from '../../components/PcLedger';
 import { Button, Card, Empty, ErrorBox, Loading, Muted, Row, Screen, Section } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { date, money } from '../../lib/format';
@@ -43,26 +44,34 @@ export default function Person() {
           <View style={{ flex: 1 }}><Button title="Returned" kind="secondary" onPress={() => router.push(`/pettycash/cash?kind=returned&holder=${id}&mode=${mode}`)} /></View>
         </View>
       )}
-      {!b?.is_pool && (
-        <Section title={online ? 'Advances received' : 'Cash received'}>
-          {data.transfers.length === 0 ? <Empty text="No cash given yet." /> : data.transfers.map((t) => (
-            <Card key={t.id}>
-              <Row label={`${date(t.given_on)} · ${t.kind === 'given' ? 'Given' : 'Returned'}`} value={(t.kind === 'given' ? '+ ' : '− ') + money(t.amount)} />
-              {t.note ? <Muted>{t.note}</Muted> : null}
-              {perms.pcOwner && (
-                <Text style={{ color: colors.bad, fontSize: 13 }} onPress={async () => {
-                  if (typeof window !== 'undefined' && !window.confirm(`Delete this ${money(t.amount)} entry?`)) return;
-                  try { await deleteTransfer(t.id); reload(); } catch (e: any) { notify('Could not delete', e.message); }
-                }}>Delete</Text>
-              )}
-            </Card>
-          ))}
+      {b?.is_pool ? (
+        <Section title="Expenses">
+          {data.entries.length === 0 ? <Empty text="No expenses yet." /> :
+            data.entries.map((e) => <EntryCard key={e.id} e={e} approve={perms.pcOwner} onDone={reload} />)}
         </Section>
+      ) : (
+        <>
+          <LedgerList title={online ? 'Online advance: in and out' : 'Cash: in and out'} lines={holderLines(data.transfers, data.entries, online)} empty="Nothing yet." />
+          {perms.pcOwner && data.entries.some((e) => e.status === 'pending') && (
+            <Section title="Waiting for your approval">
+              {data.entries.filter((e) => e.status === 'pending').map((e) => <EntryCard key={e.id} e={e} approve onDone={reload} />)}
+            </Section>
+          )}
+          {perms.pcOwner && data.transfers.length > 0 && (
+            <Section title={online ? 'Advances (tap Delete to remove a wrong one)' : 'Cash given (tap Delete to remove a wrong one)'}>
+              {data.transfers.map((t) => (
+                <Card key={t.id}>
+                  <Row label={`${date(t.given_on)} · ${t.kind === 'given' ? 'Given' : 'Returned'}`} value={money(t.amount)} />
+                  <Text style={{ color: colors.bad, fontSize: 13 }} onPress={async () => {
+                    if (typeof window !== 'undefined' && !window.confirm(`Delete this ${money(t.amount)} entry?`)) return;
+                    try { await deleteTransfer(t.id); reload(); } catch (e: any) { notify('Could not delete', e.message); }
+                  }}>Delete</Text>
+                </Card>
+              ))}
+            </Section>
+          )}
+        </>
       )}
-      <Section title="Expenses">
-        {data.entries.length === 0 ? <Empty text="No expenses yet." /> :
-          data.entries.map((e) => <EntryCard key={e.id} e={e} approve={perms.pcOwner} onDone={reload} />)}
-      </Section>
     </Screen>
   );
 }

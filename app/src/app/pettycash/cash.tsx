@@ -30,10 +30,11 @@ export default function CashScreen() {
   const [adding, setAdding] = useState(false);
   const { data, error, reload } = useQuery(async () => {
     const [people, payees, withdrawals] = await Promise.all([listPeople(), listPayees(), listWithdrawals('cash')]);
-    const staff = people.filter((p) => p.id !== me && !['director', 'ceo'].includes(p.role ?? ''))
+    // online advances can also go to the Director/CEO themselves; cash comes from their own main cash
+    const staff = people.filter((p) => online ? true : p.id !== me && !['director', 'ceo'].includes(p.role ?? ''))
       .sort((a, b) => Number(b.petty_cash || b.role === 'petty_cash') - Number(a.petty_cash || a.role === 'petty_cash'));
-    return { people: [...staff.map((p) => ({ id: p.id, name: p.name })), ...payees.map((p) => ({ id: p.id, name: `${p.name} (no login)` }))], withdrawals };
-  }, [me]);
+    return { people: [...staff.map((p) => ({ id: p.id, name: p.id === me ? 'Me' : p.name })), ...payees.map((p) => ({ id: p.id, name: `${p.name} (no login)` }))], withdrawals };
+  }, [me, online]);
 
   if (!perms.pcOwner) return <Empty text="Only the Director or CEO can record cash given or withdrawn." />;
 
