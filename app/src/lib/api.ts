@@ -23,6 +23,7 @@ export type LineItem = {
   id: string; job_id: string; line_no: number; description: string; item_code: string | null; qty: number;
   unit: string; needs_rectification: boolean; current_stage: string | null;
   current_status: 'in_progress' | 'done' | 'skipped' | null; stage_updated_at: string | null;
+  sheet_status?: string | null;
 };
 
 export type Price = {

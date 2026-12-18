@@ -91,6 +91,7 @@ export default function ItemDetail() {
       <Card>
         <Text style={styles.desc}>{item.description}</Text>
         <Muted>{item.jobs.customers?.code}  ·  Code {item.item_code ?? '–'}  ·  Qty {item.qty} {item.unit}</Muted>
+        {item.sheet_status ? <Muted>{item.sheet_status}</Muted> : null}
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
           <Pill label={itemStageText(stages, item.current_stage, item.current_status)} tone={cancelled || item.current_stage === REJECT_STAGE ? 'bad' : 'info'} />
           {item.jobs.tpi_required && <Pill label="TPI" tone="warn" />}
