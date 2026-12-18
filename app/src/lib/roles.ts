@@ -18,8 +18,8 @@ export const can = (role: Role | null | undefined, pettyCashFlag = false) => ({
   seeJobs: !!role && role !== 'petty_cash',
   // Petty cash (mirrors supabase/migrations/0026_petty_cash.sql)
   pettyCash: !!role && (pettyCashFlag || ['director', 'ceo', 'admin', 'accounts', 'petty_cash'].includes(role)),
-  pcOwner: role === 'director' || role === 'ceo',          // withdraw, give cash, approve
-  pcSeeAll: role === 'director' || role === 'ceo',                        // everyone's petty cash
+  pcOwner: role === 'director',                            // only the Director withdraws, gives cash, approves
+  pcSeeAll: role === 'director',                                          // everyone's petty cash
   pcBooks: role === 'director' || role === 'ceo' || role === 'accounts',   // approved bills + Excel
   manageUsers: role === 'director' || role === 'ceo',
   manageJobs: role === 'director' || role === 'ceo' || role === 'admin',
