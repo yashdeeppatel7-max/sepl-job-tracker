@@ -33,6 +33,7 @@ function RootStack() {
         <Stack.Screen name="users" options={{ title: 'Users & roles' }} />
         <Stack.Screen name="import" options={{ title: 'Import from Excel' }} />
         <Stack.Screen name="sheet-check" options={{ title: 'Sheet check' }} />
+        <Stack.Screen name="daily-update" options={{ title: 'Daily update' }} />
         <Stack.Screen name="password" options={{ title: 'Change password' }} />
         <Stack.Screen name="pettycash/entry" options={{ title: 'Add expense' }} />
         <Stack.Screen name="pettycash/[id]" options={{ title: 'Expense' }} />

@@ -90,12 +90,12 @@ export function Chips<T extends string>({ options, value, onChange }: {
   );
 }
 
-export function Button({ title, onPress, kind = 'primary', disabled, busy, icon }: {
+export function Button({ title, onPress, kind = 'primary', disabled, busy, icon, color }: {
   title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean; busy?: boolean;
-  icon?: ComponentProps<typeof Ionicons>['name'];
+  icon?: ComponentProps<typeof Ionicons>['name']; /** solid background colour (white text), e.g. WhatsApp green */ color?: string;
 }) {
-  const bg = kind === 'primary' ? colors.accent : kind === 'danger' ? colors.bad : colors.surface;
-  const fg = kind === 'secondary' ? colors.primary : kind === 'primary' ? colors.onAccent : '#fff';
+  const bg = color ?? (kind === 'primary' ? colors.accent : kind === 'danger' ? colors.bad : colors.surface);
+  const fg = color ? '#fff' : kind === 'secondary' ? colors.primary : kind === 'primary' ? colors.onAccent : '#fff';
   return (
     <Pressable
       disabled={disabled || busy}
