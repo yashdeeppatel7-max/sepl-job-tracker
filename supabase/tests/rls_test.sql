@@ -585,6 +585,32 @@ insert into pg_temp.results values ('PC online: Director advance 61589 - expense
   (select balance from public.pc_balances('online') where holder_id = '00000000-0000-0000-0000-000000000001') = 48991);
 reset role;
 
+-- ---------- Only the Director gives cash; CEO is an ordinary holder (0031) ----------
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; set role authenticated;
+insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000002', 4000);
+do $$ begin
+  begin insert into pc_payees (name) values ('ceo');
+        insert into pg_temp.results values ('PC: no-login name matching a login is refused', false);
+  exception when others then insert into pg_temp.results values ('PC: no-login name matching a login is refused', true); end;
+end $$;
+insert into pg_temp.results values ('PC: CEO is not main cash, only the Director is',
+  (select count(*) from public.pc_balances('cash') where is_pool) = 1
+  and (select is_pool from public.pc_balances('cash') where holder_id = '00000000-0000-0000-0000-000000000001')
+  and (select balance from public.pc_balances('cash') where holder_id = '00000000-0000-0000-0000-000000000002') = 4000
+  and (select withdrawn from public.pc_balances('cash') where holder_id = '00000000-0000-0000-0000-000000000002') = 0);
+reset role;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002'; set role authenticated;
+do $$ begin
+  begin insert into pc_transfers (holder_id, amount) values ('00000000-0000-0000-0000-000000000018', 500);
+        insert into pg_temp.results values ('PC: CEO cannot give cash', false);
+  exception when others then insert into pg_temp.results values ('PC: CEO cannot give cash', true); end;
+end $$;
+insert into pc_entries (amount, paid_to, description) values (300, 'Courier', 'Docs');
+insert into pg_temp.results values ('PC: CEO entry needs approval and CEO sees only own balance',
+  (select status from pc_entries where paid_to = 'Courier') = 'pending'
+  and (select count(*) from public.pc_balances('cash')) = 1);
+reset role;
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed
