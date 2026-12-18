@@ -115,7 +115,7 @@ export default function JobDetail() {
                 <Pill label={itemStageText(stages, it.current_stage, it.current_status)} tone={isCancelStage(it.current_stage) ? 'bad' : done ? 'good' : it.current_stage ? 'info' : 'neutral'} />
                 {price?.total_value != null && <Text style={{ fontWeight: '600', color: colors.primary }}>{money(price.total_value)}</Text>}
               </View>
-              {price?.finance_notes ? <Muted>{price.finance_notes}</Muted> : null}
+              {price?.finance_notes ? <Muted>{price.finance_notes}</Muted> : it.sheet_status ? <Muted>{it.sheet_status}</Muted> : null}
             </Card>
           );
         })}
