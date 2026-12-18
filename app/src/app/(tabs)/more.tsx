@@ -21,6 +21,7 @@ export default function More() {
         {profile?.petty_cash && role !== 'petty_cash' && <Muted>Also handles petty cash</Muted>}
       </Card>
       <Card style={{ padding: 0 }}>
+        {perms.seeJobs && <Item icon="logo-whatsapp" label="Daily update for WhatsApp" onPress={() => router.push('/daily-update')} />}
         {perms.importExcel && <Item icon="cloud-upload-outline" label="Import POs from Excel" onPress={() => router.push('/import')} />}
         {perms.manageJobs && <Item icon="add-circle-outline" label="New job / PO" onPress={() => router.push('/job/new')} />}
         {perms.manageJobs && <Item icon="checkmark-done-outline" label="Sheet check (sheet vs app)" onPress={() => router.push('/sheet-check')} />}
