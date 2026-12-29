@@ -3,7 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Chips, ErrorBox, Field, Loading, Muted, Pill, Screen, Section, Toggle } from '../../components/ui';
-import { addStageEvent, deleteStageEvent, getItem, invoicePill, listItemInvoices, updateStageEvent, getStages, isCancelStage, itemStageText, REJECT_STAGE, setNeedsRectification, stageLabel, type Stage } from '../../lib/api';
+import { addStageEvent, deleteStageEvent, getItem, invoicePill, listItemInvoices, updateStageEvent, getStages, isApprovalStage, isCancelStage, itemStageText, REJECT_STAGE, setNeedsRectification, stageLabel, type Stage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { date, money, parseUserDate, todayIso, toUserDate, workAndEntry } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
@@ -148,7 +148,10 @@ export default function ItemDetail() {
         <Card>
           {lastReject && <Text style={styles.warn}>Rework after customer rejection on {date(events.find((e) => e.created_at === lastReject)?.happened_on ?? null)}</Text>}
           {applicable.filter((s) => s.code !== REJECT_STAGE && (!isCancelStage(s.code) || s.code === item.current_stage)).map((s) => {
-            const done = doneCodes.has(s.code) || (!cancelled && s.seq < curSeq);
+            // approvals are ticked only when somebody recorded them (they stay valid during rework)
+            const done = isApprovalStage(s.code)
+              ? events.some((e) => e.stage_code === s.code && e.status !== 'in_progress')
+              : doneCodes.has(s.code) || (!cancelled && s.seq < curSeq);
             const current = s.code === item.current_stage && item.current_status === 'in_progress';
             return (
               <View key={s.code} style={styles.step}>

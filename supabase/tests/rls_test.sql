@@ -611,6 +611,11 @@ insert into pg_temp.results values ('PC: CEO entry needs approval and CEO sees o
   and (select count(*) from public.pc_balances('cash')) = 1);
 reset role;
 
+-- ---------- Approval stages come first ----------
+insert into pg_temp.results values ('QAP + Drawing Approved are the first two stages, recorded by production',
+  (select array_agg(code order by seq) from (select code, seq from stages order by seq limit 2) x) = array['qap_approved','drawing_approved']
+  and (select bool_and(owner = 'production') from stages where code in ('qap_approved','drawing_approved')));
+
 select case when ok then 'PASS' else 'FAIL' end as result, name from pg_temp.results;
 select count(*) filter (where not ok) > 0 as failed, count(*) filter (where not ok) as failures from pg_temp.results \gset
 \if :failed
