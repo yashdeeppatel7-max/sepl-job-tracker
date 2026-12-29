@@ -75,6 +75,7 @@ export const CANCEL_STAGES = ['item_cancelled', 'po_cancelled'];
 /** Customer rejected the item after despatch: work starts again from raw material. */
 export const REJECT_STAGE = 'rejected';
 export const isCancelStage = (code: string | null | undefined) => !!code && CANCEL_STAGES.includes(code);
+export const isApprovalStage = (code: string) => code === 'qap_approved' || code === 'drawing_approved';
 
 /** Label for an item's current stage; a despatch marked Started reads "Part despatched". */
 export const itemStageText = (stages: Stage[], code: string | null, status: string | null) =>
